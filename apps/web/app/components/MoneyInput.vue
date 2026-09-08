@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { formatMinor, parseMoneyToMinor } from '@receipt-tracker/contracts'
-import { inputUiRight } from '~/utils/formUi'
+import { inputUi, inputUiRight } from '~/utils/formUi'
 
 /**
  * Ввод денежной суммы.
@@ -17,8 +17,9 @@ const props = withDefaults(
     placeholder?: string
     disabled?: boolean
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+    align?: 'left' | 'right'
   }>(),
-  { size: 'xs' },
+  { size: 'xs', align: 'right' },
 )
 
 const emit = defineEmits<{ 'update:modelValue': [value: number | null] }>()
@@ -51,6 +52,14 @@ function commit() {
   emit('update:modelValue', minor)
   text.value = formatMinor(minor, props.currency)
 }
+
+const fieldUi = computed(() => {
+  const base = props.align === 'right' ? inputUiRight.base : inputUi.base
+  return {
+    ...(props.align === 'right' ? inputUiRight : inputUi),
+    base: `${base} ${props.align === 'right' ? 'text-right' : 'text-left'}`,
+  }
+})
 </script>
 
 <template>
@@ -60,8 +69,8 @@ function commit() {
     :disabled="disabled"
     :size="size"
     inputmode="decimal"
-    class="tabular"
-    :ui="{ ...inputUiRight, base: `${inputUiRight.base} text-right` }"
+    class="tabular w-full"
+    :ui="fieldUi"
     @focus="focused = true"
     @blur="commit"
     @keydown.enter="($event.target as HTMLInputElement).blur()"

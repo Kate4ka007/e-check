@@ -10,8 +10,7 @@ import {
 } from '@receipt-tracker/contracts'
 import type { ApiClientError } from '~/composables/useApi'
 import { messageKeyForError } from '~/utils/apiErrors'
-import { currencyOptions } from '~/utils/currencyOptions'
-import { inputUi, selectUi, textareaUi } from '~/utils/formUi'
+import { textareaUi } from '~/utils/formUi'
 
 /**
  * Экран проверки чека — ключевой экран продукта.
@@ -289,7 +288,7 @@ const unknownCategories = computed(() => {
 </script>
 
 <template>
-  <div class="mx-auto w-full max-w-7xl px-4 py-5">
+  <div class="mx-auto w-full min-w-0 max-w-7xl overflow-x-clip px-4 py-5">
     <div v-if="status === 'pending'" class="py-20 text-center text-(--ui-text-muted)">
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin" />
     </div>
@@ -297,8 +296,8 @@ const unknownCategories = computed(() => {
     <div v-else-if="!draft" class="py-20 text-center text-(--ui-text-muted)">Чек не найден</div>
 
     <template v-else>
-      <header class="mb-4 flex flex-wrap items-start justify-between gap-3">
-        <div>
+      <header class="mb-4 flex min-w-0 flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
           <h1 class="text-xl font-semibold text-(--ui-text-highlighted)">
             {{ t('receipt.review.title') }}
           </h1>
@@ -374,84 +373,19 @@ const unknownCategories = computed(() => {
           </div>
         </aside>
 
-        <section class="receipt-review space-y-5">
-          <div class="space-y-3">
-            <FieldRow
-              :label="t('receipt.field.merchant')"
-              :source="draft.fieldSources.merchantName"
-            >
-              <UInput
-                v-model="merchantName"
-                :placeholder="t('receipt.field.merchantPlaceholder')"
-                size="xs"
-                :ui="inputUi"
-                class="w-full"
-              />
-            </FieldRow>
-
-            <div class="grid gap-3 sm:grid-cols-2">
-              <FieldRow
-                :label="t('receipt.field.purchasedAt')"
-                :source="draft.fieldSources.purchasedAt"
-                :confidence="draft.purchasedAt ? null : 'LOW'"
-              >
-                <UInput
-                  v-model="purchasedAt"
-                  type="date"
-                  size="xs"
-                  :ui="inputUi"
-                  class="w-full tabular"
-                />
-              </FieldRow>
-
-              <FieldRow
-                :label="t('receipt.field.purchasedTime')"
-                :source="draft.fieldSources.purchasedTime"
-              >
-                <UInput
-                  v-model="purchasedTime"
-                  type="time"
-                  size="xs"
-                  :ui="inputUi"
-                  class="w-full tabular"
-                />
-              </FieldRow>
-            </div>
-
-            <div class="grid gap-3 sm:grid-cols-2">
-              <FieldRow
-                :label="t('receipt.field.currency')"
-                :source="draft.fieldSources.currency"
-                :confidence="draft.currency ? null : 'LOW'"
-              >
-                <USelect
-                  v-model="currency"
-                  :items="currencyOptions"
-                  value-key="value"
-                  size="xs"
-                  :ui="selectUi"
-                  class="w-full"
-                />
-              </FieldRow>
-
-              <FieldRow :label="t('receipt.field.total')" :source="draft.fieldSources.totalMinor">
-                <MoneyInput v-model="draft.totalMinor" :currency="draft.currency" />
-              </FieldRow>
-            </div>
-
-            <FieldRow
-              v-if="discountTotal !== null"
-              :label="t('receipt.field.discountTotal')"
-              :source="draft.fieldSources.discountTotalMinor"
-            >
-              <MoneyInput v-model="discountTotal" :currency="draft.currency" />
-            </FieldRow>
-          </div>
-
-          <ReceiptSumCheck
+        <section class="receipt-review min-w-0 space-y-5">
+          <ReceiptSummaryCard
+            v-model:merchant-name="merchantName"
+            v-model:purchased-at="purchasedAt"
+            v-model:purchased-time="purchasedTime"
+            v-model:currency="currency"
+            v-model:discount-total="discountTotal"
+            v-model:total-minor="draft.totalMinor"
+            :field-sources="draft.fieldSources"
+            :purchased-at-confidence="draft.purchasedAt ? null : 'LOW'"
+            :currency-confidence="draft.currency ? null : 'LOW'"
             :validation="liveValidation"
-            :total-minor="draft.totalMinor"
-            :currency="draft.currency"
+            :currency-code="draft.currency"
           />
 
           <UAlert
@@ -477,9 +411,9 @@ const unknownCategories = computed(() => {
           </FieldRow>
 
           <div
-            class="sticky bottom-0 -mx-4 flex items-center justify-between gap-3 border-t border-(--ui-border) bg-(--ui-bg)/95 px-4 py-3 backdrop-blur"
+            class="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-(--ui-border) bg-(--ui-bg)/95 py-3 backdrop-blur sm:gap-3"
           >
-            <div class="text-sm">
+            <div class="min-w-0 text-sm">
               <span class="text-(--ui-text-dimmed)">{{ t('receipt.field.total') }}</span>
               <span
                 class="tabular ml-2 text-base font-semibold text-(--ui-text-highlighted) lg:text-lg"
@@ -488,7 +422,7 @@ const unknownCategories = computed(() => {
               </span>
             </div>
 
-            <div class="flex items-center gap-2">
+            <div class="flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
               <UButton
                 v-if="draft.processingStatus === 'FAILED' && draft.entryMode === 'SCAN'"
                 color="primary"

@@ -121,7 +121,9 @@ export const ru = {
     'Так бывает при округлениях и скидках на весь чек. Сохранить можно и так.',
   'receipt.sum.noTotal': 'Итоговая сумма не указана',
   'receipt.sum.items': 'позиции',
+  'receipt.sum.itemsLabel': 'Позиции',
   'receipt.sum.total': 'итог',
+  'receipt.sum.totalLabel': 'Итого',
   'receipt.sum.difference': 'разница',
 
   'receipt.confidence.low': 'Модель не уверена в этом поле',

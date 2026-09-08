@@ -7,8 +7,7 @@ import {
 } from '@receipt-tracker/contracts'
 import type { TourStep } from '~/components/AppTour.vue'
 import { createDemoReceipt } from '~/fixtures/demoReceipt'
-import { currencyOptions } from '~/utils/currencyOptions'
-import { inputUi, selectUi, textareaUi } from '~/utils/formUi'
+import { textareaUi } from '~/utils/formUi'
 
 definePageMeta({
   layout: false,
@@ -253,73 +252,17 @@ function discard() {
         </aside>
 
         <section class="receipt-review space-y-5">
-          <div class="space-y-3" data-tour="fields">
-            <FieldRow
-              :label="t('receipt.field.merchant')"
-              :source="draft.fieldSources.merchantName"
-            >
-              <UInput
-                v-model="merchantName"
-                :placeholder="t('receipt.field.merchantPlaceholder')"
-                size="xs"
-                :ui="inputUi"
-                class="w-full"
-              />
-            </FieldRow>
-
-            <div class="grid gap-3 sm:grid-cols-2">
-              <FieldRow
-                :label="t('receipt.field.purchasedAt')"
-                :source="draft.fieldSources.purchasedAt"
-              >
-                <UInput
-                  v-model="purchasedAt"
-                  type="date"
-                  size="xs"
-                  :ui="inputUi"
-                  class="w-full tabular"
-                />
-              </FieldRow>
-
-              <FieldRow
-                :label="t('receipt.field.purchasedTime')"
-                :source="draft.fieldSources.purchasedTime"
-              >
-                <UInput
-                  v-model="purchasedTime"
-                  type="time"
-                  size="xs"
-                  :ui="inputUi"
-                  class="w-full tabular"
-                />
-              </FieldRow>
-            </div>
-
-            <div class="grid gap-3 sm:grid-cols-2">
-              <FieldRow :label="t('receipt.field.currency')" :source="draft.fieldSources.currency">
-                <USelect
-                  v-model="currency"
-                  :items="currencyOptions"
-                  value-key="value"
-                  size="xs"
-                  :ui="selectUi"
-                  class="w-full"
-                />
-              </FieldRow>
-
-              <FieldRow :label="t('receipt.field.total')" :source="draft.fieldSources.totalMinor">
-                <MoneyInput v-model="draft.totalMinor" :currency="draft.currency" />
-              </FieldRow>
-            </div>
-          </div>
-
-          <div data-tour="sum-check">
-            <ReceiptSumCheck
-              :validation="liveValidation"
-              :total-minor="draft.totalMinor"
-              :currency="draft.currency"
-            />
-          </div>
+          <ReceiptSummaryCard
+            v-model:merchant-name="merchantName"
+            v-model:purchased-at="purchasedAt"
+            v-model:purchased-time="purchasedTime"
+            v-model:currency="currency"
+            v-model:discount-total="draft.discountTotalMinor"
+            v-model:total-minor="draft.totalMinor"
+            :field-sources="draft.fieldSources"
+            :validation="liveValidation"
+            :currency-code="draft.currency"
+          />
 
           <div data-tour="items">
             <ReceiptItemsEditor v-model="draft.items" :currency="draft.currency" />
@@ -338,7 +281,7 @@ function discard() {
 
           <div
             data-tour="actions"
-            class="sticky bottom-0 -mx-4 flex items-center justify-between gap-3 border-t border-(--ui-border) bg-(--ui-bg)/95 px-4 py-3 backdrop-blur"
+            class="sticky bottom-0 flex flex-wrap items-center justify-between gap-2 border-t border-(--ui-border) bg-(--ui-bg)/95 py-3 backdrop-blur sm:gap-3"
           >
             <div class="text-sm">
               <span class="text-(--ui-text-dimmed)">{{ t('receipt.field.total') }}</span>
