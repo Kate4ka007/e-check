@@ -2,6 +2,7 @@
 import {
   CATEGORY_SLUGS,
   formatMoney,
+  sumDiscountTotalMinor,
   validateReceiptSum,
   type ReceiptDetail,
   type ReceiptItem,
@@ -78,6 +79,19 @@ const liveValidation = computed(() =>
     ? validateReceiptSum(draft.value.items, draft.value.totalMinor)
     : { itemsSumMinor: 0, matchesTotal: false, differenceMinor: 0 },
 )
+
+/** Итог скидок: поле чека или сумма строк DISCOUNT, если модель оставила его пустым. */
+const discountTotal = computed({
+  get: () => {
+    if (!draft.value) return null
+    if (draft.value.discountTotalMinor !== null) return draft.value.discountTotalMinor
+    const fromItems = sumDiscountTotalMinor(draft.value.items)
+    return fromItems === 0 ? null : fromItems
+  },
+  set: (value: number | null) => {
+    if (draft.value) draft.value.discountTotalMinor = value
+  },
+})
 
 /** Снимок одной позиции — каждое поле читается явно для отслеживания правок. */
 function itemSnapshot(item: ReceiptItem) {
@@ -424,6 +438,14 @@ const unknownCategories = computed(() => {
                 <MoneyInput v-model="draft.totalMinor" :currency="draft.currency" />
               </FieldRow>
             </div>
+
+            <FieldRow
+              v-if="discountTotal !== null"
+              :label="t('receipt.field.discountTotal')"
+              :source="draft.fieldSources.discountTotalMinor"
+            >
+              <MoneyInput v-model="discountTotal" :currency="draft.currency" />
+            </FieldRow>
           </div>
 
           <ReceiptSumCheck

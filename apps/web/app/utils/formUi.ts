@@ -13,8 +13,9 @@ export const inputUiRight = {
 }
 
 export const selectUi = {
-  base: 'w-full',
-  trigger: 'text-xs py-1 px-2 min-h-7 lg:text-sm lg:min-h-8 lg:py-1.5 lg:px-2.5',
+  // Горизонтальные отступы не задаём: у USelect с icon/chevron тема
+  // добавляет ps-7/pe-7, а px-* в base их затирает — текст наезжает на иконку.
+  base: 'w-full min-h-7 lg:min-h-8 lg:py-1.5',
   value: 'text-xs truncate lg:text-sm',
   item: 'text-xs lg:text-sm',
   itemLabel: 'text-xs lg:text-sm',

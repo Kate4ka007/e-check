@@ -15,6 +15,13 @@ interface SummableItem {
   totalPriceMinor: number
 }
 
+/** Сумма строк DISCOUNT. Ноль, если таких строк нет. */
+export function sumDiscountTotalMinor(items: readonly SummableItem[]): number {
+  return items
+    .filter((item) => item.lineType === 'DISCOUNT')
+    .reduce((sum, item) => sum + item.totalPriceMinor, 0)
+}
+
 /**
  * Сверяет сумму позиций с итогом чека.
  *

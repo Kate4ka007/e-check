@@ -4,6 +4,7 @@ import {
   addMinor,
   parseMoneyToMinor,
   parseQuantity,
+  sumDiscountTotalMinor,
   type ParsedReceipt,
 } from '@receipt-tracker/contracts'
 import { computeReceiptConfidence, isReasonableDate } from './confidence.service'
@@ -91,6 +92,11 @@ export class ReceiptNormalizer {
       totalMinor = items.reduce((sum, item) => addMinor(sum, item.totalPriceMinor), 0)
     }
 
+    let discountTotalMinor = parseMoneyToMinor(input.parsed.discountTotal, currency)
+    if (discountTotalMinor === null) {
+      const fromItems = sumDiscountTotalMinor(items)
+      if (fromItems !== 0) discountTotalMinor = fromItems
+    }
     const confidence = computeReceiptConfidence(input.parsed, items, totalMinor)
     const fieldSources: Record<string, 'AI'> = {
       merchantName: 'AI',
@@ -111,7 +117,7 @@ export class ReceiptNormalizer {
       currency,
       subtotalMinor: parseMoneyToMinor(input.parsed.subtotal, currency),
       taxTotalMinor: parseMoneyToMinor(input.parsed.taxTotal, currency),
-      discountTotalMinor: parseMoneyToMinor(input.parsed.discountTotal, currency),
+      discountTotalMinor,
       totalMinor,
       confidence,
       fieldSources,
