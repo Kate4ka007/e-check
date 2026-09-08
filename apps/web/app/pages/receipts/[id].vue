@@ -354,12 +354,12 @@ const unknownCategories = computed(() => {
 
       <div
         class="grid gap-5"
-        :class="draft.imageUrl ? 'lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]' : ''"
+        :class="draft.imageUrl ? 'xl:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]' : ''"
       >
         <!-- Изображение: на узком экране сворачивается, чтобы не оттеснять поля -->
-        <aside v-if="draft.imageUrl" class="lg:sticky lg:top-4 lg:h-[calc(100vh-6rem)]">
+        <aside v-if="draft.imageUrl" class="xl:sticky xl:top-4 xl:h-[calc(100vh-6rem)]">
           <UButton
-            class="mb-2 lg:hidden"
+            class="mb-2 xl:hidden"
             color="neutral"
             variant="soft"
             size="sm"
@@ -368,7 +368,7 @@ const unknownCategories = computed(() => {
             @click="showImage = !showImage"
           />
           <div
-            :class="showImage ? 'h-96 min-h-0 lg:h-full' : 'hidden lg:block lg:h-full lg:min-h-0'"
+            :class="showImage ? 'h-96 min-h-0 xl:h-full' : 'hidden xl:block xl:h-full xl:min-h-0'"
           >
             <ReceiptImagePane :src="draft.imageUrl" />
           </div>

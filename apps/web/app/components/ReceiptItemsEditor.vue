@@ -37,7 +37,8 @@ const lineTypeOptions = LINE_TYPE.map((lineType) => ({
   value: lineType,
 }))
 
-const tableCols = 'lg:grid-cols-[minmax(9rem,1fr)_7.25rem_5.25rem_5.25rem_5.75rem_8.25rem_1.75rem]'
+const tableCols =
+  '@min-[42rem]/receipt-items:grid-cols-[minmax(9rem,1fr)_7.25rem_5.25rem_5.25rem_5.75rem_9rem_1.75rem]'
 
 type DisplayRow = {
   itemIndex: number
@@ -176,11 +177,11 @@ function categoryUi(categoryId: string | null) {
       {{ t('receipt.items.empty') }}
     </p>
 
-    <div class="-mx-1 overflow-x-auto px-1">
-      <div class="space-y-2 lg:min-w-[50rem]">
+    <div class="-mx-1 overflow-x-auto px-1 @container/receipt-items">
+      <div class="space-y-2">
         <div
           v-if="displayRows.length > 0"
-          class="hidden gap-x-3 px-1 text-xs text-(--ui-text-dimmed) lg:grid"
+          class="hidden gap-x-3 px-1 text-xs text-(--ui-text-dimmed) @min-[42rem]/receipt-items:grid"
           :class="tableCols"
         >
           <span>{{ t('receipt.items.name') }}</span>
@@ -188,7 +189,7 @@ function categoryUi(categoryId: string | null) {
           <span class="text-right">{{ t('receipt.items.unitPrice') }}</span>
           <span class="text-right">{{ t('receipt.items.total') }}</span>
           <span>{{ t('receipt.items.discount') }}</span>
-          <span>{{ t('receipt.items.category') }}</span>
+          <span class="min-w-0 truncate">{{ t('receipt.items.category') }}</span>
           <span />
         </div>
 
@@ -196,12 +197,17 @@ function categoryUi(categoryId: string | null) {
           <li
             v-for="row in displayRows"
             :key="itemAt(row.itemIndex)!.id"
-            class="rounded-lg border border-(--ui-border) p-2 lg:border-0 lg:p-0"
+            class="rounded-lg border border-(--ui-border) p-2 @min-[42rem]/receipt-items:border-0 @min-[42rem]/receipt-items:p-0"
           >
-            <div class="grid gap-2 lg:items-start lg:gap-x-3" :class="tableCols">
-              <div class="col-span-full flex items-start gap-1.5 lg:contents">
-                <div class="min-w-0 flex-1 lg:col-start-1">
-                  <div class="flex h-7 items-center gap-1.5 lg:h-8">
+            <div
+              class="grid gap-2 @min-[42rem]/receipt-items:items-start @min-[42rem]/receipt-items:gap-x-3"
+              :class="tableCols"
+            >
+              <div
+                class="col-span-full flex items-start gap-1.5 @min-[42rem]/receipt-items:contents"
+              >
+                <div class="min-w-0 flex-1 @min-[42rem]/receipt-items:col-start-1">
+                  <div class="flex h-7 items-center gap-1.5 @min-[42rem]/receipt-items:h-8">
                     <UIcon
                       v-if="itemAt(row.itemIndex)!.confidence === 'LOW'"
                       name="i-lucide-circle-alert"
@@ -246,23 +252,23 @@ function categoryUi(categoryId: string | null) {
                   color="neutral"
                   variant="ghost"
                   size="xs"
-                  class="h-7 shrink-0 lg:col-start-7 lg:row-start-1 lg:h-8"
+                  class="h-7 shrink-0 @min-[42rem]/receipt-items:col-start-7 @min-[42rem]/receipt-items:row-start-1 @min-[42rem]/receipt-items:h-8"
                   :aria-label="t('receipt.items.remove')"
                   @click="removeRow(row)"
                 />
               </div>
 
               <div
-                class="col-span-full grid grid-cols-[3.25rem_3.75rem_1fr_1fr] items-center gap-1.5 lg:contents"
+                class="col-span-full grid grid-cols-[3.25rem_3.75rem_1fr_1fr] items-center gap-1.5 @min-[42rem]/receipt-items:contents"
               >
                 <div
-                  class="col-span-2 grid grid-cols-[3.25rem_3.75rem] gap-1.5 lg:col-start-2 lg:row-start-1 lg:flex lg:h-8 lg:gap-1"
+                  class="col-span-2 grid grid-cols-[3.25rem_3.75rem] gap-1.5 @min-[42rem]/receipt-items:col-start-2 @min-[42rem]/receipt-items:row-start-1 @min-[42rem]/receipt-items:flex @min-[42rem]/receipt-items:h-8 @min-[42rem]/receipt-items:gap-1"
                 >
                   <UInput
                     v-model="items[row.itemIndex]!.quantity"
                     size="xs"
                     :ui="inputUiRight"
-                    class="tabular w-full lg:w-[3.25rem] lg:shrink-0"
+                    class="tabular w-full @min-[42rem]/receipt-items:w-[3.25rem] @min-[42rem]/receipt-items:shrink-0"
                     inputmode="decimal"
                     :aria-label="t('receipt.items.quantity')"
                   />
@@ -272,12 +278,14 @@ function categoryUi(categoryId: string | null) {
                     value-key="value"
                     size="xs"
                     :ui="selectUi"
-                    class="w-full min-w-0 lg:w-[3.5rem]"
+                    class="w-full min-w-0 @min-[42rem]/receipt-items:w-[3.5rem]"
                     :aria-label="'unit'"
                   />
                 </div>
 
-                <div class="min-w-0 lg:col-start-3 lg:row-start-1 lg:h-8">
+                <div
+                  class="min-w-0 @min-[42rem]/receipt-items:col-start-3 @min-[42rem]/receipt-items:row-start-1 @min-[42rem]/receipt-items:h-8"
+                >
                   <MoneyInput
                     v-model="items[row.itemIndex]!.unitPriceMinor"
                     :currency="props.currency"
@@ -286,7 +294,9 @@ function categoryUi(categoryId: string | null) {
                   />
                 </div>
 
-                <div class="min-w-0 lg:col-start-4 lg:row-start-1 lg:h-8">
+                <div
+                  class="min-w-0 @min-[42rem]/receipt-items:col-start-4 @min-[42rem]/receipt-items:row-start-1 @min-[42rem]/receipt-items:h-8"
+                >
                   <MoneyInput
                     v-model="items[row.itemIndex]!.totalPriceMinor"
                     :currency="props.currency"
@@ -296,7 +306,7 @@ function categoryUi(categoryId: string | null) {
               </div>
 
               <div
-                class="col-span-full flex h-7 min-w-0 items-center lg:col-start-5 lg:row-start-1 lg:h-8"
+                class="col-span-full flex h-7 min-w-0 items-center @min-[42rem]/receipt-items:col-start-5 @min-[42rem]/receipt-items:row-start-1 @min-[42rem]/receipt-items:h-8"
               >
                 <UButton
                   v-if="
@@ -339,7 +349,7 @@ function categoryUi(categoryId: string | null) {
                 :icon="categoryAppearance(itemAt(row.itemIndex)!.categoryId).icon"
                 size="xs"
                 :ui="categoryUi(itemAt(row.itemIndex)!.categoryId)"
-                class="receipt-category-select col-span-full min-w-0 lg:col-start-6 lg:row-start-1 lg:h-8"
+                class="receipt-category-select col-span-full min-w-0 @min-[42rem]/receipt-items:col-start-6 @min-[42rem]/receipt-items:row-start-1 @min-[42rem]/receipt-items:h-8 cursor-pointer"
                 :aria-label="t('receipt.items.category')"
                 @update:model-value="items[row.itemIndex]!.categoryId = ($event as string) ?? null"
               />
@@ -386,6 +396,8 @@ function categoryUi(categoryId: string | null) {
   font-size: 0.75rem;
   font-weight: 500;
   line-height: 1.125rem;
+  cursor: pointer;
+  transition: background-color 0.2s ease-in-out;
 }
 
 @media (min-width: 1024px) {
@@ -408,15 +420,18 @@ function categoryUi(categoryId: string | null) {
 
 .discount-field__clear {
   position: absolute;
-  top: 0;
+  top: 50%;
+  transform: translate(0, -50%);
   right: 0.25rem;
   bottom: 0;
   display: flex;
   width: 1.25rem;
+  height: 1.25rem;
   align-items: center;
   justify-content: center;
   border-radius: 0.25rem;
   color: var(--ui-text-dimmed);
+  cursor: pointer;
 }
 
 .discount-field__clear:hover {
