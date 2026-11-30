@@ -33,6 +33,7 @@ export default defineNuxtConfig({
     '/register': { ssr: false, headers: noIndexHeaders },
     '/receipts/**': { ssr: false, headers: noIndexHeaders },
     '/analytics': { ssr: false, headers: noIndexHeaders },
+    '/account': { ssr: false, headers: noIndexHeaders },
     '/sitemap.xml': { prerender: true, headers: noIndexHeaders },
   },
 

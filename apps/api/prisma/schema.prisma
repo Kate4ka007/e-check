@@ -81,6 +81,10 @@ model User {
   merchants  Merchant[]
   categories Category[]
   receipts   Receipt[]
+
+  advancedBudgets AdvancedBudget[]
+  budgetAlerts    AdvancedBudgetAlert[]
+  settings        UserSettings?
 }
 
 model Session {
@@ -118,6 +122,74 @@ model Category {
   items ReceiptItem[]
 
   @@unique([userId, slug])
+}
+
+enum AdvancedBudgetScope {
+  CATEGORIES
+  TOTAL
+  STORE
+}
+
+enum AdvancedBudgetPeriod {
+  WEEK
+  MONTH
+  QUARTER
+  YEAR
+}
+
+model AdvancedBudget {
+  id             String               @id @default(uuid()) @db.Uuid
+  userId         String               @db.Uuid
+  name           String
+  scope          AdvancedBudgetScope
+  period         AdvancedBudgetPeriod
+  limitMinor     Int
+  currency       String               @db.Char(3)
+  rollover       Boolean              @default(false)
+  warningPercent Int                  @default(80)
+  categorySlugs  String[]
+  storeName      String?
+  storeExact     Boolean              @default(false)
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+
+  user   User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  alerts AdvancedBudgetAlert[]
+
+  @@index([userId])
+}
+
+enum BudgetView {
+  COMPACT
+  DETAILED
+}
+
+model UserSettings {
+  userId     String     @id @db.Uuid
+  budgetView BudgetView @default(COMPACT)
+  updatedAt  DateTime   @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum BudgetAlertLevel {
+  WARNING
+  OVER
+}
+
+model AdvancedBudgetAlert {
+  id          String           @id @default(uuid()) @db.Uuid
+  userId      String           @db.Uuid
+  budgetId    String           @db.Uuid
+  periodFrom  DateTime         @db.Date
+  level       BudgetAlertLevel
+  dismissedAt DateTime         @default(now())
+
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  budget AdvancedBudget @relation(fields: [budgetId], references: [id], onDelete: Cascade)
+
+  @@unique([budgetId, periodFrom, level])
+  @@index([userId])
 }
 
 model Merchant {

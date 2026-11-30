@@ -1,4 +1,4 @@
-import type { AnalyticsOverview } from '@receipt-tracker/contracts'
+import type { AdvancedBudget, AnalyticsOverview, BudgetSlug } from '@receipt-tracker/contracts'
 
 function eachDay(from: string, to: string): string[] {
   const dates: string[] = []
@@ -81,4 +81,28 @@ export function sampleMonthAnalytics(
     },
     timeline: { currency, points },
   }
+}
+
+const SAMPLE_LIMITS: [BudgetSlug, number][] = [
+  ['groceries', 20000],
+  ['restaurants', 6000],
+  ['household', 8000],
+  ['transport', 10000],
+  ['health', 2500],
+]
+
+export function sampleBudgets(currency: string): AdvancedBudget[] {
+  return SAMPLE_LIMITS.map(([slug, limitMinor]) => ({
+    id: `sample-${slug}`,
+    name: '',
+    scope: 'categories',
+    period: 'month',
+    limitMinor,
+    currency,
+    rollover: false,
+    warningPercent: 80,
+    categories: [slug],
+    store: null,
+    storeMatch: 'contains',
+  }))
 }

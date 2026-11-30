@@ -55,9 +55,30 @@ const route = useRoute()
           >
             <span class="hidden sm:inline">{{ t('nav.add') }}</span>
           </UButton>
-          <span v-if="auth.user" class="hidden truncate text-xs text-(--ui-text-dimmed) sm:block">
+          <NuxtLink
+            v-if="auth.user"
+            to="/account"
+            class="hidden truncate rounded-md px-1 text-xs hover:text-(--ui-text-highlighted) sm:block"
+            :class="
+              route.path.startsWith('/account')
+                ? 'font-medium text-(--ui-text-highlighted)'
+                : 'text-(--ui-text-dimmed)'
+            "
+            :title="t('nav.account')"
+          >
             {{ auth.user.email }}
-          </span>
+          </NuxtLink>
+          <UButton
+            v-if="auth.user"
+            to="/account"
+            color="neutral"
+            variant="ghost"
+            size="sm"
+            icon="i-lucide-user-round"
+            class="sm:hidden"
+            :aria-label="t('nav.account')"
+          />
+          <BudgetAlertsBell v-if="auth.user" />
           <UButton
             v-if="auth.user"
             color="neutral"

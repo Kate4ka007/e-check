@@ -1,17 +1,29 @@
 import {
+  AdvancedBudgetListSchema,
+  AdvancedBudgetSchema,
   AnalyticsByCategorySchema,
   AnalyticsOverviewSchema,
   AnalyticsSummarySchema,
   AnalyticsTimelineSchema,
+  BudgetAlertListSchema,
+  BudgetSettingsSchema,
+  KnownStoreListSchema,
   ReceiptConfirmResponseSchema,
   ReceiptDetailSchema,
   ReceiptListResponseSchema,
   ReceiptProcessingResponseSchema,
   UserProfileSchema,
+  type AdvancedBudget,
+  type AdvancedBudgetInput,
+  type AdvancedBudgetList,
   type AnalyticsByCategory,
   type AnalyticsOverview,
   type AnalyticsSummary,
   type AnalyticsTimeline,
+  type BudgetAlertDismiss,
+  type BudgetAlertList,
+  type BudgetSettings,
+  type KnownStoreList,
   type ReceiptConfirmResponse,
   type ReceiptDetail,
   type ReceiptListResponse,
@@ -163,6 +175,46 @@ export function useApi() {
     async analyticsTimeline(query = 'period=month&granularity=day'): Promise<AnalyticsTimeline> {
       const payload = await request<unknown>(`/analytics/timeline?${query}`)
       return AnalyticsTimelineSchema.parse(payload)
+    },
+    async listAdvancedBudgets(range?: { from: string; to: string }): Promise<AdvancedBudgetList> {
+      const query = range ? `?${new URLSearchParams(range).toString()}` : ''
+      const payload = await request<unknown>(`/budgets/advanced${query}`)
+      return AdvancedBudgetListSchema.parse(payload)
+    },
+    async listBudgetAlerts(): Promise<BudgetAlertList> {
+      const payload = await request<unknown>('/budgets/advanced/alerts')
+      return BudgetAlertListSchema.parse(payload)
+    },
+    async dismissBudgetAlert(input: BudgetAlertDismiss): Promise<void> {
+      await request('/budgets/advanced/alerts/dismiss', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+    },
+    async listKnownStores(): Promise<KnownStoreList> {
+      const payload = await request<unknown>('/budgets/advanced/stores')
+      return KnownStoreListSchema.parse(payload)
+    },
+    async saveAdvancedBudget(input: AdvancedBudgetInput, id?: string): Promise<AdvancedBudget> {
+      const payload = await request<unknown>(id ? `/budgets/advanced/${id}` : '/budgets/advanced', {
+        method: id ? 'PUT' : 'POST',
+        body: JSON.stringify(input),
+      })
+      return AdvancedBudgetSchema.parse(payload)
+    },
+    async getBudgetSettings(): Promise<BudgetSettings> {
+      const payload = await request<unknown>('/budgets/advanced/settings')
+      return BudgetSettingsSchema.parse(payload)
+    },
+    async saveBudgetSettings(input: BudgetSettings): Promise<BudgetSettings> {
+      const payload = await request<unknown>('/budgets/advanced/settings', {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      })
+      return BudgetSettingsSchema.parse(payload)
+    },
+    async deleteAdvancedBudget(id: string): Promise<void> {
+      await request(`/budgets/advanced/${id}`, { method: 'DELETE' })
     },
     async getReceiptList(): Promise<ReceiptListResponse> {
       const payload = await request<unknown>('/receipts')

@@ -2,10 +2,15 @@
 import {
   ANALYTICS_MAX_RANGE_DAYS,
   analyticsRangeDays,
+  daysInMonth,
   formatMoney,
+  prorateBudgetLimit,
+  type AdvancedBudget,
+  type AdvancedBudgetList,
+  type AdvancedBudgetProgress,
   type AnalyticsGranularity,
 } from '@receipt-tracker/contracts'
-import { sampleMonthAnalytics } from '~/fixtures/sampleAnalytics'
+import { sampleBudgets, sampleMonthAnalytics } from '~/fixtures/sampleAnalytics'
 
 type Preset = 'week' | 'month' | 'prev_month' | 'year' | 'custom'
 type Applied = { preset: Preset; from: string; to: string }
@@ -14,6 +19,7 @@ const PRESETS: Preset[] = ['week', 'month', 'prev_month', 'year', 'custom']
 const DEFAULT_PRESET: Preset = 'month'
 
 const { t } = useT()
+const api = useApi()
 const route = useRoute()
 const router = useRouter()
 
@@ -131,6 +137,76 @@ const view = computed(() => {
     overview.summary.currency,
     overview.timeline.points.map((point) => point.date),
   )
+})
+
+const budgets = ref<AdvancedBudgetList | null>(null)
+const budgetsError = ref(false)
+const { view: budgetView, load: loadBudgetView } = useBudgetView()
+
+onMounted(() => {
+  void loadBudgetView()
+})
+
+async function loadBudgets() {
+  const period = data.value?.summary.period
+  if (!period || import.meta.server) return
+  try {
+    budgets.value = await api.listAdvancedBudgets(period)
+    budgetsError.value = false
+  } catch {
+    budgetsError.value = true
+  }
+}
+
+watch(
+  () => data.value?.summary.period,
+  () => {
+    void loadBudgets()
+  },
+  { immediate: true },
+)
+
+function sampleMonth(from: string) {
+  const days = daysInMonth(Number(from.slice(0, 4)), Number(from.slice(5, 7)))
+  return { from: `${from.slice(0, 7)}-01`, to: `${from.slice(0, 7)}-${days}` }
+}
+
+function sampleProgress(budget: AdvancedBudget): AdvancedBudgetProgress | null {
+  const overview = view.value
+  if (!overview || budget.scope === 'store') return null
+  const month = sampleMonth(overview.summary.period.from)
+  const spentMinor =
+    budget.scope === 'total'
+      ? overview.summary.totalMinor
+      : overview.byCategory.items
+          .filter((item) => budget.categories.some((slug) => slug === item.slug))
+          .reduce((sum, item) => sum + item.amountMinor, 0)
+  return {
+    budget,
+    period: month,
+    spentMinor,
+    rolloverMinor: 0,
+    effectiveLimitMinor:
+      budget.period === 'month'
+        ? budget.limitMinor
+        : prorateBudgetLimit(budget.limitMinor, budget.period, month.from, month.to),
+    matchesPeriod: budget.period === 'month',
+  }
+}
+
+const budgetItems = computed<AdvancedBudgetProgress[]>(() => {
+  if (!sample.value) return budgets.value?.items ?? []
+  const overview = view.value
+  if (!overview) return []
+  const real = budgets.value?.items.map((item) => item.budget) ?? []
+  const covered = new Set(real.flatMap((budget) => budget.categories))
+  const examples = sampleBudgets(overview.summary.currency).filter(
+    (budget) => !budget.categories.some((slug) => covered.has(slug)),
+  )
+  return [...examples, ...real].flatMap((budget) => {
+    const item = sampleProgress(budget)
+    return item ? [item] : []
+  })
 })
 
 const maxCategory = computed(() => {
@@ -314,6 +390,47 @@ function dayNumber(iso: string) {
       </div>
 
       <template v-else>
+        <section class="mt-8" :aria-label="t('analytics.budgets.title')">
+          <h2
+            class="mb-3 flex items-baseline gap-3 text-sm font-semibold text-(--ui-text-highlighted)"
+          >
+            {{ t('analytics.budgets.title') }}
+            <NuxtLink
+              to="/account"
+              class="text-xs font-normal text-(--ui-text-muted) underline-offset-2 hover:underline"
+            >
+              {{ t('analytics.budgets.manage') }}
+            </NuxtLink>
+          </h2>
+          <p v-if="budgetsError" class="text-sm text-(--ui-error)">
+            {{ t('analytics.budgets.loadError') }}
+          </p>
+          <p v-else-if="budgets && !budgetItems.length" class="text-sm text-(--ui-text-muted)">
+            {{ t('analytics.budgets.empty') }}
+          </p>
+          <template v-else-if="budgetView">
+            <p v-if="sample" class="-mt-1 mb-2 text-xs text-(--ui-text-muted)">
+              {{ t('analytics.budgets.sampleNote') }}
+            </p>
+            <ul
+              :class="
+                budgetView === 'compact'
+                  ? 'divide-y divide-(--ui-border) rounded-lg border border-(--ui-border) px-3'
+                  : 'space-y-3'
+              "
+            >
+              <li v-for="item in budgetItems" :key="item.budget.id">
+                <AdvancedBudgetCard
+                  :item="item"
+                  :compact="budgetView === 'compact'"
+                  :hide-period="sample"
+                  :report-period="sample ? 'month' : budgets?.reportPeriod"
+                />
+              </li>
+            </ul>
+          </template>
+        </section>
+
         <section class="mt-8" :aria-label="t('analytics.categories')">
           <h2 class="mb-3 text-sm font-semibold text-(--ui-text-highlighted)">
             {{ t('analytics.categories') }}
