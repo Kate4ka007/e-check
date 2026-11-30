@@ -1,9 +1,17 @@
 import {
+  AnalyticsByCategorySchema,
+  AnalyticsOverviewSchema,
+  AnalyticsSummarySchema,
+  AnalyticsTimelineSchema,
   ReceiptConfirmResponseSchema,
   ReceiptDetailSchema,
   ReceiptListResponseSchema,
   ReceiptProcessingResponseSchema,
   UserProfileSchema,
+  type AnalyticsByCategory,
+  type AnalyticsOverview,
+  type AnalyticsSummary,
+  type AnalyticsTimeline,
   type ReceiptConfirmResponse,
   type ReceiptDetail,
   type ReceiptListResponse,
@@ -139,6 +147,22 @@ export function useApi() {
     async getReceipt(receiptId: string): Promise<ReceiptDetail> {
       const payload = await request<unknown>(`/receipts/${receiptId}`)
       return ReceiptDetailSchema.parse(payload)
+    },
+    async analyticsOverview(query = 'period=month&granularity=day'): Promise<AnalyticsOverview> {
+      const payload = await request<unknown>(`/analytics/overview?${query}`)
+      return AnalyticsOverviewSchema.parse(payload)
+    },
+    async analyticsSummary(query = 'period=month'): Promise<AnalyticsSummary> {
+      const payload = await request<unknown>(`/analytics/summary?${query}`)
+      return AnalyticsSummarySchema.parse(payload)
+    },
+    async analyticsByCategory(query = 'period=month'): Promise<AnalyticsByCategory> {
+      const payload = await request<unknown>(`/analytics/by-category?${query}`)
+      return AnalyticsByCategorySchema.parse(payload)
+    },
+    async analyticsTimeline(query = 'period=month&granularity=day'): Promise<AnalyticsTimeline> {
+      const payload = await request<unknown>(`/analytics/timeline?${query}`)
+      return AnalyticsTimelineSchema.parse(payload)
     },
     async getReceiptList(): Promise<ReceiptListResponse> {
       const payload = await request<unknown>('/receipts')

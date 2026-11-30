@@ -1,6 +1,7 @@
 <script setup lang="ts">
 const { t } = useT()
 const auth = useAuthStore()
+const route = useRoute()
 </script>
 
 <template>
@@ -16,6 +17,31 @@ const auth = useAuthStore()
           <UIcon name="i-lucide-receipt-text" class="size-5 shrink-0 text-(--ui-primary)" />
           <span class="truncate">{{ t('app.title') }}</span>
         </NuxtLink>
+
+        <nav v-if="auth.user" class="flex min-w-0 items-center gap-1 sm:gap-2">
+          <NuxtLink
+            to="/receipts"
+            class="rounded-md px-2 py-1 text-sm"
+            :class="
+              route.path.startsWith('/receipts')
+                ? 'font-medium text-(--ui-text-highlighted)'
+                : 'text-(--ui-text-muted)'
+            "
+          >
+            {{ t('nav.receipts') }}
+          </NuxtLink>
+          <NuxtLink
+            to="/analytics"
+            class="rounded-md px-2 py-1 text-sm"
+            :class="
+              route.path.startsWith('/analytics')
+                ? 'font-medium text-(--ui-text-highlighted)'
+                : 'text-(--ui-text-muted)'
+            "
+          >
+            {{ t('nav.analytics') }}
+          </NuxtLink>
+        </nav>
 
         <div class="flex shrink-0 items-center gap-1">
           <UButton

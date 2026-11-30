@@ -9,6 +9,7 @@ import { AuthModule } from './auth/auth.module'
 import { HealthModule } from './health/health.module'
 import { PrismaModule } from './prisma/prisma.module'
 import { RedisModule } from './redis/redis.module'
+import { AnalyticsModule } from './analytics/analytics.module'
 import { ReceiptsModule } from './receipts/receipts.module'
 
 @Module({
@@ -36,6 +37,7 @@ import { ReceiptsModule } from './receipts/receipts.module'
     HealthModule,
     AuthModule,
     ReceiptsModule,
+    AnalyticsModule,
   ],
   providers: [
     { provide: APP_PIPE, useClass: ZodValidationPipe },
