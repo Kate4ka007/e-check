@@ -1,6 +1,6 @@
 import type { ParsedReceipt } from '@receipt-tracker/contracts'
 
-export type ExtractorKind = 'mock' | 'vision' | 'two-stage'
+export type ExtractorKind = 'mock' | 'vision' | 'two-stage' | 'ocr-service'
 
 export interface ExtractionHints {
   expectedCurrency?: string

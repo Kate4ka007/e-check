@@ -48,13 +48,21 @@ export const EnvSchema = z.object({
     .default('true')
     .transform((value) => value === 'true'),
 
-  EXTRACTOR_KIND: z.enum(['mock', 'vision', 'two-stage']).default('mock'),
+  EXTRACTOR_KIND: z.enum(['mock', 'vision', 'two-stage', 'ocr-service']).default('mock'),
   EXTRACTOR_BASE_URL: z.url(),
   EXTRACTOR_API_KEY: z.string().default(''),
   EXTRACTOR_MODELS: z.string().default(''),
   EXTRACTOR_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   EXTRACTOR_MAX_ATTEMPTS: z.coerce.number().int().positive().default(3),
   EXTRACTOR_DATA_COLLECTION: z.enum(['allow', 'deny']).default('allow'),
+
+  OCR_SERVICE_URL: z.string().default(''),
+  OCR_SERVICE_TOKEN: z.string().default(''),
+  OCR_SERVICE_TIMEOUT_MS: z.coerce.number().int().positive().default(90_000),
+  OCR_FALLBACK_TO_VISION: z
+    .string()
+    .default('true')
+    .transform((value) => value === 'true'),
 
   UPLOAD_MAX_BYTES: z.coerce.number().int().positive().default(15_728_640),
   UPLOAD_RATE_PER_HOUR: z.coerce.number().int().positive().default(30),
