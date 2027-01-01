@@ -20,8 +20,21 @@ import {
   getTestPrisma,
   resetTestData,
 } from '../test/test-db'
+import { ExtractionCache } from './extraction-cache'
 import { createProcessingOrchestrator } from './processing.orchestrator'
+
 import { failStuckProcessingJobs } from './stuck-processing-jobs'
+
+const prompt = vi.hoisted(() => ({ version: 'v2' }))
+vi.mock('../extraction/prompts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../extraction/prompts')>()
+  return {
+    ...actual,
+    get PROMPT_VERSION() {
+      return prompt.version
+    },
+  }
+})
 
 function uniquePassword(): string {
   return `Tst-${randomUUID().slice(0, 12)}!9Xk`
@@ -76,6 +89,7 @@ let testImage: Buffer
 
 describe('worker and processing orchestrator integration', () => {
   let app: INestApplication
+  const caches: ExtractionCache[] = []
 
   beforeAll(async () => {
     testImage = await sharp({
@@ -94,6 +108,8 @@ describe('worker and processing orchestrator integration', () => {
   })
 
   afterEach(async () => {
+    for (const cache of caches.splice(0)) cache.close()
+    prompt.version = 'v2'
     await resetTestData()
     await ensureSystemCategories()
   })
@@ -119,9 +135,11 @@ describe('worker and processing orchestrator integration', () => {
     return { receiptId, userId: receipt.userId, requestId: job.requestId, jobId: job.id }
   }
 
-  function buildOrchestrator(extractor: ReceiptExtractor) {
-    const env = loadEnv()
+  function buildOrchestrator(extractor: ReceiptExtractor, models = loadEnv().EXTRACTOR_MODELS) {
+    const env = { ...loadEnv(), EXTRACTOR_MODELS: models }
     const storage = new StorageService(env)
+    const cache = new ExtractionCache(env)
+    caches.push(cache)
     return {
       storage,
       orchestrator: createProcessingOrchestrator({
@@ -129,6 +147,7 @@ describe('worker and processing orchestrator integration', () => {
         storage,
         extractor,
         env,
+        cache,
       }),
     }
   }
@@ -471,7 +490,7 @@ describe('worker and processing orchestrator integration', () => {
       costMicros: 0,
       attempts: 1,
     })
-    await buildOrchestrator(secondExtractor).orchestrator.process({
+    await buildOrchestrator(secondExtractor, 'm2').orchestrator.process({
       receiptId: first.receiptId,
       userId: first.userId,
       requestId: latestJob.requestId,
@@ -529,7 +548,7 @@ describe('worker and processing orchestrator integration', () => {
       costMicros: 0,
       attempts: 1,
     })
-    await buildOrchestrator(secondExtractor).orchestrator.process({
+    await buildOrchestrator(secondExtractor, 'm2').orchestrator.process({
       receiptId: first.receiptId,
       userId: first.userId,
       requestId: latestJob.requestId,
@@ -985,4 +1004,130 @@ describe('worker and processing orchestrator integration', () => {
       })
     },
   )
+  async function nextProcessing(
+    agent: ReturnType<typeof request.agent>,
+    data: {
+      receiptId: string
+      userId: string
+    },
+  ): Promise<ReceiptProcessingJobData> {
+    await agent.post(`/api/v1/receipts/${data.receiptId}/reprocess`).expect(202)
+    const job = await getTestPrisma().processingJob.findFirstOrThrow({
+      where: { receiptId: data.receiptId },
+      orderBy: { createdAt: 'desc' },
+    })
+    return { receiptId: data.receiptId, userId: data.userId, requestId: job.requestId }
+  }
+
+  it('reuses a successful extraction when reprocessing the same file', async () => {
+    const { agent } = await registerAgent(app)
+    const data = await uploadReceipt(agent)
+    const { extractor, extract } = makeExtractor({ ...successfulExtraction(), costMicros: 100 })
+    const orchestrator = buildOrchestrator(extractor).orchestrator
+
+    await orchestrator.process(data)
+    const next = await nextProcessing(agent, data)
+    await orchestrator.process(next)
+
+    expect(extract).toHaveBeenCalledTimes(1)
+    const receipt = await getTestPrisma().receipt.findUniqueOrThrow({
+      where: { id: data.receiptId },
+      include: { items: true },
+    })
+    expect(receipt.processingStatus).toBe('COMPLETED')
+    expect(receipt.totalMinor).toBe(600)
+    expect(receipt.items).toHaveLength(1)
+    const job = await getTestPrisma().processingJob.findFirstOrThrow({
+      where: { receiptId: data.receiptId, requestId: next.requestId },
+    })
+    expect(job).toMatchObject({ status: 'COMPLETED', providerModel: 'test-vision', costMicros: 0 })
+  })
+
+  it('extracts again when the prompt version, model, or extractor kind changes', async () => {
+    const { agent } = await registerAgent(app)
+    const data = await uploadReceipt(agent)
+    const { extractor, extract } = makeExtractor(successfulExtraction())
+
+    await buildOrchestrator(extractor, 'model-a').orchestrator.process(data)
+    await buildOrchestrator(extractor, 'model-a').orchestrator.process(
+      await nextProcessing(agent, data),
+    )
+    expect(extract).toHaveBeenCalledTimes(1)
+
+    await buildOrchestrator(extractor, 'model-b').orchestrator.process(
+      await nextProcessing(agent, data),
+    )
+    expect(extract).toHaveBeenCalledTimes(2)
+
+    prompt.version = 'v3'
+    await buildOrchestrator(extractor, 'model-b').orchestrator.process(
+      await nextProcessing(agent, data),
+    )
+    expect(extract).toHaveBeenCalledTimes(3)
+
+    await buildOrchestrator({ kind: 'ocr-service', extract }, 'model-b').orchestrator.process(
+      await nextProcessing(agent, data),
+    )
+    expect(extract).toHaveBeenCalledTimes(4)
+  })
+
+  it('does not share cached extraction results between users with the same file', async () => {
+    const first = await registerAgent(app)
+    const second = await registerAgent(app)
+    const firstData = await uploadReceipt(first.agent)
+    const secondData = await uploadReceipt(second.agent)
+    const firstExtractor = makeExtractor({
+      ...successfulExtraction(),
+      data: sampleParsed({ merchantName: 'First User Shop' }),
+    })
+    const secondExtractor = makeExtractor({
+      ...successfulExtraction(),
+      data: sampleParsed({ merchantName: 'Second User Shop' }),
+    })
+
+    await buildOrchestrator(firstExtractor.extractor).orchestrator.process(firstData)
+    await buildOrchestrator(secondExtractor.extractor).orchestrator.process(secondData)
+
+    expect(firstExtractor.extract).toHaveBeenCalledTimes(1)
+    expect(secondExtractor.extract).toHaveBeenCalledTimes(1)
+    const firstDetail = await first.agent.get(`/api/v1/receipts/${firstData.receiptId}`).expect(200)
+    const secondDetail = await second.agent
+      .get(`/api/v1/receipts/${secondData.receiptId}`)
+      .expect(200)
+    expect(firstDetail.body.merchant.name).toBe('First User Shop')
+    expect(secondDetail.body.merchant.name).toBe('Second User Shop')
+  })
+
+  it.each(['failure', 'exception'])('does not cache extraction %s', async (outcome) => {
+    const { agent } = await registerAgent(app)
+    const data = await uploadReceipt(agent)
+    const failed = makeExtractor(async (): Promise<ExtractionResult> => {
+      if (outcome === 'exception') throw new Error('provider unavailable')
+      return {
+        ok: false,
+        data: null,
+        raw: null,
+        model: 'test-vision',
+        durationMs: 10,
+        costMicros: 0,
+        attempts: 1,
+        errorCode: 'EXTRACTION_INVALID_RESPONSE',
+        errorMessage: 'Invalid response',
+      }
+    })
+    await buildOrchestrator(failed.extractor)
+      .orchestrator.process(data)
+      .catch(() => undefined)
+
+    const success = makeExtractor(successfulExtraction())
+    await buildOrchestrator(success.extractor).orchestrator.process(
+      outcome === 'exception' ? data : await nextProcessing(agent, data),
+    )
+
+    expect(success.extract).toHaveBeenCalledTimes(1)
+    const receipt = await getTestPrisma().receipt.findUniqueOrThrow({
+      where: { id: data.receiptId },
+    })
+    expect(receipt.processingStatus).toBe('COMPLETED')
+  })
 })

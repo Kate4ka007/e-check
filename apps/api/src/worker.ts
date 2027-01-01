@@ -11,7 +11,7 @@ import { createWorkerDeps } from './worker/create-worker-deps'
 
 async function main() {
   const env = loadEnv()
-  const { prisma, storage, orchestrator } = createWorkerDeps(env)
+  const { prisma, storage, orchestrator, cache } = createWorkerDeps(env)
 
   await prisma.$connect()
   await ensureSystemCategories(prisma)
@@ -39,6 +39,7 @@ async function main() {
     console.log(`Worker shutting down (${signal})`)
     await worker.close()
     await stuckJobsWorker.close()
+    cache.close()
     await prisma.$disconnect()
     process.exit(0)
   }

@@ -3,6 +3,7 @@ import type { Env } from '../config/env.schema'
 import type { ReceiptExtractor } from '../extraction/receipt-extractor'
 import type { ReceiptProcessingJobData } from '../receipts/receipt-queue.service'
 import type { StorageService } from '../storage/storage.service'
+import type { ExtractionCache } from './extraction-cache'
 import { isRetryableProcessingError } from './processing-retry'
 import { ReceiptNormalizer } from './receipt-normalizer'
 import { mergeReprocessResult } from './receipt-reprocess.merge'
@@ -17,6 +18,7 @@ export class ProcessingOrchestrator {
     private readonly storage: StorageService,
     private readonly extractor: ReceiptExtractor,
     private readonly env: Env,
+    private readonly cache: ExtractionCache,
   ) {
     this.normalizer = new ReceiptNormalizer(prisma)
   }
@@ -90,14 +92,21 @@ export class ProcessingOrchestrator {
       })
 
       const imageBuffer = await this.storage.getObject(receipt.imageKey)
-      const extraction = await this.extractor.extract({
-        imageBuffer,
-        mimeType: receipt.mimeType,
-        hints: {
-          expectedCurrency: user.baseCurrency,
-          knownMerchants: merchants.map((merchant) => merchant.name),
-        },
-      })
+      const cacheKey = receipt.fileSha256
+        ? this.cache.key(receipt.userId, receipt.fileSha256, this.extractor.kind)
+        : null
+      const cached = cacheKey ? await this.cache.get(cacheKey) : null
+      const extraction =
+        cached !== null
+          ? { ...cached, durationMs: 0, costMicros: 0 }
+          : await this.extractor.extract({
+              imageBuffer,
+              mimeType: receipt.mimeType,
+              hints: {
+                expectedCurrency: user.baseCurrency,
+                knownMerchants: merchants.map((merchant) => merchant.name),
+              },
+            })
 
       const finishedAt = new Date()
 
@@ -134,7 +143,7 @@ export class ProcessingOrchestrator {
 
       const merged = mergeReprocessResult(receipt, normalized)
 
-      await this.prisma.$transaction(async (tx) => {
+      const completed = await this.prisma.$transaction(async (tx) => {
         const updated = await tx.processingJob.updateMany({
           where: { id: job.id, status: JobStatus.ACTIVE },
           data: {
@@ -149,7 +158,7 @@ export class ProcessingOrchestrator {
             errorMessage: null,
           },
         })
-        if (updated.count === 0) return
+        if (updated.count === 0) return false
 
         if (!merged.preserveItems) {
           await tx.receiptItem.deleteMany({ where: { receiptId: receipt.id } })
@@ -189,7 +198,12 @@ export class ProcessingOrchestrator {
             })),
           })
         }
+        return true
       })
+
+      if (completed && !cached && cacheKey) {
+        await this.cache.set(cacheKey, extraction)
+      }
     } catch (error) {
       if (error instanceof RetryableProcessingError) throw error
 
@@ -251,6 +265,7 @@ export function createProcessingOrchestrator(deps: {
   storage: StorageService
   extractor: ReceiptExtractor
   env: Env
+  cache: ExtractionCache
 }): ProcessingOrchestrator {
-  return new ProcessingOrchestrator(deps.prisma, deps.storage, deps.extractor, deps.env)
+  return new ProcessingOrchestrator(deps.prisma, deps.storage, deps.extractor, deps.env, deps.cache)
 }
