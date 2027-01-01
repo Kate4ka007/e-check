@@ -501,6 +501,16 @@ export class ReceiptsService {
     return { receiptId, processingStatus: 'PENDING' }
   }
 
+  async remove(userId: string, receiptId: string): Promise<void> {
+    const result = await this.prisma.receipt.updateMany({
+      where: { id: receiptId, userId, deletedAt: null },
+      data: { deletedAt: new Date() },
+    })
+    if (result.count === 0) {
+      throw new ApiError('NOT_FOUND', 'Receipt not found', 404)
+    }
+  }
+
   private async toDetail(
     receipt: Awaited<ReturnType<ReceiptsService['loadReceiptRecord']>>,
   ): Promise<ReceiptDetail> {

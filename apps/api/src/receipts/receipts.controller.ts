@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Headers,
   HttpCode,
@@ -91,6 +92,12 @@ export class ReceiptsController {
   ): Promise<ReceiptDetail> {
     const patch = ReceiptPatchSchema.parse(body) as ReceiptPatch
     return this.receipts.patch(req.userId!, receiptId, patch)
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(@Param('id') receiptId: string, @Req() req: Request): Promise<void> {
+    await this.receipts.remove(req.userId!, receiptId)
   }
 
   @Post(':id/confirm')
