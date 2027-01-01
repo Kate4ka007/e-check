@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common'
 import type { Response } from 'express'
 import { ZodValidationException } from 'nestjs-zod'
-import type { ZodError } from 'zod'
+import { ZodError } from 'zod'
 import { getRequestId } from './request-context'
 
 @Catch()
@@ -31,8 +31,11 @@ export class HttpExceptionFilter implements ExceptionFilter {
       return
     }
 
-    if (exception instanceof ZodValidationException) {
-      const zodError = exception.getZodError() as ZodError
+    if (exception instanceof ZodValidationException || exception instanceof ZodError) {
+      const zodError =
+        exception instanceof ZodValidationException
+          ? (exception.getZodError() as ZodError)
+          : exception
       const details: Record<string, string[]> = {}
 
       for (const issue of zodError.issues) {

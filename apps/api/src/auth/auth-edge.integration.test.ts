@@ -67,7 +67,7 @@ describe('auth edge cases integration', () => {
     expect(response.body.baseCurrency).toBe('EUR')
   })
 
-  it.skip('rejects invalid registration payload with VALIDATION_FAILED (bug: raw ZodError returns 500)', async () => {
+  it('rejects invalid registration payload with VALIDATION_FAILED', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/auth/register')
       .send({
@@ -111,7 +111,7 @@ describe('auth edge cases integration', () => {
     }
   })
 
-  it.skip('rejects login with empty password as VALIDATION_FAILED (bug: raw ZodError returns 500)', async () => {
+  it('rejects login with empty password as VALIDATION_FAILED', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email: 'nobody@example.com', password: '' })

@@ -304,7 +304,7 @@ describe('receipts HTTP integration', () => {
     })
   })
 
-  it.skip('rejects invalid PATCH body with VALIDATION_FAILED (bug: raw ZodError returns 500)', async () => {
+  it('rejects invalid PATCH body with VALIDATION_FAILED', async () => {
     const { agent } = await registerAgent(app)
     const manual = await agent
       .post('/api/v1/receipts/upload')
