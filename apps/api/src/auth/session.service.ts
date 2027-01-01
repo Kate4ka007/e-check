@@ -49,54 +49,75 @@ export class SessionService {
 
   async rotateSession(refreshToken: string, userAgent?: string, ipHash?: string) {
     const tokenHash = this.tokens.hashToken(refreshToken)
-    const session = await this.prisma.session.findUnique({ where: { tokenHash } })
+    const now = new Date()
 
-    if (!session) {
-      throw new Error('AUTH_SESSION_EXPIRED')
-    }
+    const outcome = await this.prisma.$transaction(async (tx) => {
+      const session = await tx.session.findUnique({ where: { tokenHash } })
 
-    if (session.revokedAt || session.expiresAt <= new Date()) {
-      if (session.revokedAt) {
-        await this.revokeFamily(session.family)
-        throw new Error('AUTH_SESSION_REVOKED')
+      if (!session) {
+        return { ok: false as const, error: 'AUTH_SESSION_EXPIRED' as const }
       }
-      throw new Error('AUTH_SESSION_EXPIRED')
+
+      if (session.revokedAt) {
+        return {
+          ok: false as const,
+          error: 'AUTH_SESSION_REVOKED' as const,
+          family: session.family,
+        }
+      }
+
+      if (session.expiresAt <= now) {
+        return { ok: false as const, error: 'AUTH_SESSION_EXPIRED' as const }
+      }
+
+      const updated = await tx.session.updateMany({
+        where: { id: session.id, revokedAt: null },
+        data: { revokedAt: now },
+      })
+
+      if (updated.count === 0) {
+        return {
+          ok: false as const,
+          error: 'AUTH_SESSION_REVOKED' as const,
+          family: session.family,
+        }
+      }
+
+      const nextRefreshToken = this.tokens.generateRefreshToken()
+      const nextHash = this.tokens.hashToken(nextRefreshToken)
+
+      await tx.session.create({
+        data: {
+          userId: session.userId,
+          tokenHash: nextHash,
+          family: session.family,
+          rotatedFrom: session.id,
+          userAgent,
+          ipHash,
+          expiresAt: new Date(Date.now() + this.env.refreshTtlMs),
+        },
+      })
+
+      return { ok: true as const, userId: session.userId, refreshToken: nextRefreshToken }
+    })
+
+    if (!outcome.ok) {
+      if (outcome.error === 'AUTH_SESSION_REVOKED') {
+        await this.prisma.session.updateMany({
+          where: { family: outcome.family, revokedAt: null },
+          data: { revokedAt: now },
+        })
+      }
+      throw new Error(outcome.error)
     }
 
-    await this.prisma.session.update({
-      where: { id: session.id },
-      data: { revokedAt: new Date() },
-    })
-
-    const nextRefreshToken = this.tokens.generateRefreshToken()
-    const nextHash = this.tokens.hashToken(nextRefreshToken)
-
-    await this.prisma.session.create({
-      data: {
-        userId: session.userId,
-        tokenHash: nextHash,
-        family: session.family,
-        rotatedFrom: session.id,
-        userAgent,
-        ipHash,
-        expiresAt: new Date(Date.now() + this.env.refreshTtlMs),
-      },
-    })
-
-    return { userId: session.userId, refreshToken: nextRefreshToken }
+    return { userId: outcome.userId, refreshToken: outcome.refreshToken }
   }
 
   async revokeByRefreshToken(refreshToken: string) {
     const tokenHash = this.tokens.hashToken(refreshToken)
     await this.prisma.session.updateMany({
       where: { tokenHash, revokedAt: null },
-      data: { revokedAt: new Date() },
-    })
-  }
-
-  private async revokeFamily(family: string) {
-    await this.prisma.session.updateMany({
-      where: { family, revokedAt: null },
       data: { revokedAt: new Date() },
     })
   }

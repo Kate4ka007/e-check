@@ -20,13 +20,17 @@ const env = loadEnv({
 const tokens = new RateLimitService({} as never)
 
 function createService(session: Record<string, unknown> | null = null) {
+  const sessionRepo = {
+    create: vi.fn(async (_args: { data: Record<string, unknown> }) => ({})),
+    findUnique: vi.fn(async () => session),
+    update: vi.fn(async () => ({})),
+    updateMany: vi.fn(async () => ({ count: 1 })),
+  }
   const prisma = {
-    session: {
-      create: vi.fn(async (_args: { data: Record<string, unknown> }) => ({})),
-      findUnique: vi.fn(async () => session),
-      update: vi.fn(async () => ({})),
-      updateMany: vi.fn(async () => ({ count: 1 })),
-    },
+    session: sessionRepo,
+    $transaction: vi.fn(async (fn: (tx: { session: typeof sessionRepo }) => Promise<unknown>) =>
+      fn({ session: sessionRepo }),
+    ),
   }
   const service = new SessionService(env, prisma as unknown as PrismaService, tokens)
   return { service, prisma }
@@ -90,8 +94,8 @@ describe('SessionService refresh sessions', () => {
 
     expect(result.userId).toBe('user-1')
     expect(result.refreshToken).not.toBe('old-token')
-    expect(prisma.session.update).toHaveBeenCalledWith({
-      where: { id: 'session-1' },
+    expect(prisma.session.updateMany).toHaveBeenCalledWith({
+      where: { id: 'session-1', revokedAt: null },
       data: { revokedAt: expect.any(Date) },
     })
     expect(prisma.session.create.mock.calls[0]![0].data).toMatchObject({
@@ -99,6 +103,17 @@ describe('SessionService refresh sessions', () => {
       rotatedFrom: 'session-1',
       tokenHash: tokens.hashToken(result.refreshToken),
     })
+  })
+
+  it('revokes the whole family when a concurrent rotation already spent the token', async () => {
+    const { service, prisma } = createService(activeSession)
+    prisma.session.updateMany.mockResolvedValueOnce({ count: 0 })
+    await expect(service.rotateSession('raced')).rejects.toThrow('AUTH_SESSION_REVOKED')
+    expect(prisma.session.updateMany).toHaveBeenCalledWith({
+      where: { family: 'family-1', revokedAt: null },
+      data: { revokedAt: expect.any(Date) },
+    })
+    expect(prisma.session.create).not.toHaveBeenCalled()
   })
 
   it('revokes the whole family when a revoked token is reused', async () => {
