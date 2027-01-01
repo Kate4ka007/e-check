@@ -26,7 +26,6 @@ import {
   type ReceiptUploadResponse,
 } from '@receipt-tracker/contracts'
 import type { Request, Response } from 'express'
-import { memoryStorage } from 'multer'
 import { z } from 'zod'
 import { AuthGuard } from '../auth/auth.guard'
 import { ReceiptsService } from './receipts.service'
@@ -40,11 +39,7 @@ export class ReceiptsController {
 
   @Post('upload')
   @HttpCode(202)
-  @UseInterceptors(
-    FileInterceptor('file', {
-      storage: memoryStorage(),
-    }),
-  )
+  @UseInterceptors(FileInterceptor('file'))
   async upload(
     @UploadedFile() file: Express.Multer.File | undefined,
     @Headers('idempotency-key') idempotencyKeyHeader: string | undefined,

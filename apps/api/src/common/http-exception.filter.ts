@@ -64,7 +64,12 @@ export class HttpExceptionFilter implements ExceptionFilter {
             : 'Request failed'
 
       response.status(status).json({
-        code: status === HttpStatus.NOT_FOUND ? 'NOT_FOUND' : 'INTERNAL_ERROR',
+        code:
+          status === HttpStatus.NOT_FOUND
+            ? 'NOT_FOUND'
+            : status === HttpStatus.PAYLOAD_TOO_LARGE
+              ? 'RECEIPT_FILE_TOO_LARGE'
+              : 'INTERNAL_ERROR',
         message,
         requestId,
       })

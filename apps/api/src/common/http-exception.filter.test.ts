@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { HttpException, HttpStatus, Logger, NotFoundException } from '@nestjs/common'
+import {
+  HttpException,
+  HttpStatus,
+  Logger,
+  NotFoundException,
+  PayloadTooLargeException,
+} from '@nestjs/common'
 import type { ArgumentsHost } from '@nestjs/common'
 import { ApiError } from '@receipt-tracker/contracts'
 import { ZodValidationException } from 'nestjs-zod'
@@ -43,6 +49,12 @@ describe('HttpExceptionFilter', () => {
     expect(result.body.code).toBe('VALIDATION_FAILED')
     expect(Object.keys(result.body.details).sort()).toEqual(['email', 'nested.n'])
     expect(result.body.requestId).toBe('unknown')
+  })
+
+  it('maps payload too large exception to RECEIPT_FILE_TOO_LARGE', () => {
+    const result = run(new PayloadTooLargeException('File too large'))
+    expect(result.status).toBe(413)
+    expect(result.body).toMatchObject({ code: 'RECEIPT_FILE_TOO_LARGE', message: 'File too large' })
   })
 
   it('maps a Nest not found exception to NOT_FOUND', () => {
