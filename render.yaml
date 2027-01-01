@@ -59,12 +59,12 @@ services:
       - key: EXTRACTOR_MAX_ATTEMPTS
         value: '3'
       - key: EXTRACTOR_DATA_COLLECTION
-        value: allow
+        value: deny
       - key: UPLOAD_MAX_BYTES
         value: '15728640'
       - key: UPLOAD_RATE_PER_HOUR
         value: '30'
       - key: REGISTRATION_ENABLED
-        value: 'true'
+        value: 'false'
       - key: LOG_LEVEL
         value: info
