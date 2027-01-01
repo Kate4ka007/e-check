@@ -531,13 +531,13 @@ export class ReceiptsService {
     if (status !== 'FAILED' || !job) return null
 
     const code =
-      job.errorCode === 'EXTRACTION_INVALID_RESPONSE'
-        ? 'EXTRACTION_INVALID_RESPONSE'
+      job.errorCode === 'EXTRACTION_INVALID_RESPONSE' || job.errorCode === 'PROCESSING_TIMEOUT'
+        ? job.errorCode
         : 'EXTRACTION_FAILED'
 
     return {
       code,
-      retryable: job.attempt < job.maxAttempts,
+      retryable: code === 'PROCESSING_TIMEOUT' || job.attempt < job.maxAttempts,
     }
   }
 
