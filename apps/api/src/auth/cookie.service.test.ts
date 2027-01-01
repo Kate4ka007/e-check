@@ -23,7 +23,7 @@ function response() {
 }
 
 describe('CookieService', () => {
-  it('sets httpOnly cookies with the refresh cookie limited to the refresh path', () => {
+  it('sets httpOnly cookies with the refresh cookie limited to the auth path', () => {
     const res = response()
     new CookieService(loadEnv(baseEnv)).setAuthCookies(res, 'access', 'refresh')
 
@@ -42,7 +42,7 @@ describe('CookieService', () => {
     expect(res.cookie).toHaveBeenCalledWith(
       REFRESH_COOKIE,
       'refresh',
-      expect.objectContaining({ path: '/api/v1/auth/refresh', maxAge: 30 * 86_400_000 }),
+      expect.objectContaining({ path: '/api/v1/auth', maxAge: 30 * 86_400_000 }),
     )
   })
 
@@ -65,7 +65,7 @@ describe('CookieService', () => {
     )
     expect(res.clearCookie).toHaveBeenCalledWith(
       REFRESH_COOKIE,
-      expect.objectContaining({ path: '/api/v1/auth/refresh' }),
+      expect.objectContaining({ path: '/api/v1/auth' }),
     )
   })
 })

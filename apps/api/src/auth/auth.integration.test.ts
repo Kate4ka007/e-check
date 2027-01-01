@@ -151,20 +151,29 @@ describe('auth integration', () => {
       .expect(401)
   })
 
-  it('logs out and clears the session', async () => {
+  it('logs out and revokes the session', async () => {
     const { body } = await registerUser(app)
     const agent = request.agent(app.getHttpServer())
 
-    await agent
+    const login = await agent
       .post('/api/v1/auth/login')
       .send({ email: body.email, password: body.password })
       .expect(200)
+
+    const refreshToken = parseSetCookie(login.headers['set-cookie'], REFRESH_COOKIE)
+    expect(refreshToken).toBeTruthy()
 
     await agent.post('/api/v1/auth/logout').expect(204)
     await agent.get('/api/v1/auth/me').expect(401)
 
     const refresh = await agent.post('/api/v1/auth/refresh').expect(401)
     expect(refresh.body.code).toBe('AUTH_SESSION_EXPIRED')
+
+    const replay = await request(app.getHttpServer())
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', `${REFRESH_COOKIE}=${refreshToken}`)
+      .expect(401)
+    expect(replay.body.code).toBe('AUTH_SESSION_REVOKED')
   })
 
   it('rejects /auth/me without access cookie', async () => {

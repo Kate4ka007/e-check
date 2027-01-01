@@ -26,7 +26,7 @@ export class CookieService {
 
     res.cookie(REFRESH_COOKIE, refreshToken, {
       ...common,
-      path: '/api/v1/auth/refresh',
+      path: '/api/v1/auth',
       maxAge: this.env.refreshTtlMs,
     })
   }
@@ -40,6 +40,6 @@ export class CookieService {
     }
 
     res.clearCookie(ACCESS_COOKIE, { ...common, path: '/' })
-    res.clearCookie(REFRESH_COOKIE, { ...common, path: '/api/v1/auth/refresh' })
+    res.clearCookie(REFRESH_COOKIE, { ...common, path: '/api/v1/auth' })
   }
 }
