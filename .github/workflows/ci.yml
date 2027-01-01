@@ -190,7 +190,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       minio:
-        image: docker.io/bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:b246fe8dad2df87685a0571c7f6b3a1a01c7a738d397c6235807d73cd5bb1ec0
+        image: docker.io/bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:6dabb4a2088c9a79908de3bc05f4586c23ad2182c8908e7e3acbf61c1467fb20
         env:
           MINIO_ROOT_USER: minio
           MINIO_ROOT_PASSWORD: minio123456
