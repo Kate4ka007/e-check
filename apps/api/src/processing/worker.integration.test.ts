@@ -6,6 +6,7 @@ import sharp from 'sharp'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import request from 'supertest'
 import { loadEnv } from '../config/env.schema'
+import { JobStatus, ProcessingStatus } from '../generated/prisma'
 import type { ExtractionResult, ReceiptExtractor } from '../extraction/receipt-extractor'
 import {
   RECEIPT_PROCESSING_QUEUE,
@@ -804,6 +805,184 @@ describe('worker and processing orchestrator integration', () => {
         await oldProcessing
         await newProcessing
       }
+    },
+  )
+
+  function successfulExtraction(): ExtractionResult {
+    return {
+      ok: true,
+      data: sampleParsed(),
+      raw: { source: 'mock-vision' },
+      model: 'test-vision',
+      durationMs: 10,
+      costMicros: 0,
+      attempts: 1,
+    }
+  }
+
+  it.each([JobStatus.FAILED, JobStatus.COMPLETED])(
+    'ignores redelivery of a %s processing job and changes nothing',
+    async (status) => {
+      const { agent } = await registerAgent(app)
+      const data = await uploadReceipt(agent)
+      if (status === JobStatus.COMPLETED) {
+        await buildOrchestrator(
+          makeExtractor(successfulExtraction()).extractor,
+        ).orchestrator.process(data)
+        await agent.post(`/api/v1/receipts/${data.receiptId}/reprocess`).expect(202)
+      } else {
+        const delayed = delayedExtraction('success')
+        const processing = delayed.orchestrator.process(data)
+        try {
+          await delayed.started
+          await timeoutJob(data.jobId)
+        } finally {
+          delayed.release()
+          await processing
+        }
+      }
+
+      const before = await processingSnapshot(data.receiptId)
+      expect(before.jobs.find((job) => job.id === data.jobId)).toMatchObject({
+        status,
+        attempt: 1,
+      })
+
+      const redelivered = makeExtractor(successfulExtraction())
+      await expect(
+        buildOrchestrator(redelivered.extractor).orchestrator.process(data),
+      ).resolves.toBeUndefined()
+
+      expect(redelivered.extract).not.toHaveBeenCalled()
+      expect(await processingSnapshot(data.receiptId)).toEqual(before)
+    },
+  )
+
+  it.each<{ oldStatus: JobStatus; stage: 'pending' | 'active' }>([
+    { oldStatus: JobStatus.FAILED, stage: 'pending' },
+    { oldStatus: JobStatus.FAILED, stage: 'active' },
+    { oldStatus: JobStatus.WAITING, stage: 'pending' },
+    { oldStatus: JobStatus.RETRYING, stage: 'pending' },
+    { oldStatus: JobStatus.ACTIVE, stage: 'active' },
+  ])(
+    'ignores old $oldStatus job after restart when new job is $stage',
+    async ({ oldStatus, stage }) => {
+      const { agent } = await registerAgent(app)
+      const data = await uploadReceipt(agent)
+      const prisma = getTestPrisma()
+      const old = delayedExtraction('success')
+      const oldProcessing = old.orchestrator.process(data)
+      try {
+        await old.started
+        await timeoutJob(data.jobId)
+      } finally {
+        old.release()
+        await oldProcessing
+      }
+
+      await agent.post(`/api/v1/receipts/${data.receiptId}/reprocess`).expect(202)
+      const newJob = await prisma.processingJob.findFirstOrThrow({
+        where: { receiptId: data.receiptId, id: { not: data.jobId } },
+      })
+      await prisma.processingJob.update({
+        where: { id: data.jobId },
+        data: { status: oldStatus },
+      })
+      const newData = {
+        receiptId: data.receiptId,
+        userId: data.userId,
+        requestId: newJob.requestId,
+      }
+
+      const next = delayedExtraction('success')
+      let newProcessing: Promise<void> | undefined
+      try {
+        if (stage === 'active') {
+          newProcessing = next.orchestrator.process(newData)
+          await next.started
+        }
+
+        const before = await processingSnapshot(data.receiptId)
+        const redelivered = makeExtractor(successfulExtraction())
+        await expect(
+          buildOrchestrator(redelivered.extractor).orchestrator.process(data),
+        ).resolves.toBeUndefined()
+        expect(redelivered.extract).not.toHaveBeenCalled()
+        expect(await processingSnapshot(data.receiptId)).toEqual(before)
+
+        if (stage === 'pending') {
+          newProcessing = next.orchestrator.process(newData)
+        }
+        next.release()
+        await newProcessing
+
+        const after = await processingSnapshot(data.receiptId)
+        expect(after.processingStatus).toBe(ProcessingStatus.COMPLETED)
+        expect(after.jobs.find((job) => job.id === data.jobId)?.status).toBe(oldStatus)
+        expect(after.jobs.find((job) => job.id === newJob.id)).toMatchObject({
+          status: JobStatus.COMPLETED,
+          attempt: 1,
+        })
+      } finally {
+        next.release()
+        await newProcessing
+      }
+    },
+  )
+
+  it.each([JobStatus.WAITING, JobStatus.RETRYING, JobStatus.ACTIVE])(
+    'starts and completes a %s processing job',
+    async (status) => {
+      const { agent } = await registerAgent(app)
+      const data = await uploadReceipt(agent)
+      const prisma = getTestPrisma()
+
+      if (status === JobStatus.RETRYING) {
+        const retry = makeExtractor({
+          ok: false,
+          data: null,
+          raw: null,
+          model: 'test-vision',
+          durationMs: 10,
+          costMicros: 0,
+          attempts: 1,
+          errorCode: 'EXTRACTION_FAILED',
+          errorMessage: 'temporary error',
+        })
+        await expect(buildOrchestrator(retry.extractor).orchestrator.process(data)).rejects.toThrow(
+          'temporary error',
+        )
+      } else if (status === JobStatus.ACTIVE) {
+        await prisma.processingJob.update({
+          where: { id: data.jobId },
+          data: { status: JobStatus.ACTIVE, attempt: 1, startedAt: new Date() },
+        })
+        await prisma.receipt.update({
+          where: { id: data.receiptId },
+          data: { processingStatus: ProcessingStatus.PROCESSING },
+        })
+      }
+
+      const initialAttempt = status === JobStatus.WAITING ? 0 : 1
+      let during: Awaited<ReturnType<typeof processingSnapshot>> | undefined
+      const { extractor } = makeExtractor(async () => {
+        during = await processingSnapshot(data.receiptId)
+        return successfulExtraction()
+      })
+      await buildOrchestrator(extractor).orchestrator.process(data)
+
+      expect(during?.processingStatus).toBe(ProcessingStatus.PROCESSING)
+      expect(during?.jobs[0]).toMatchObject({
+        status: JobStatus.ACTIVE,
+        attempt: initialAttempt + 1,
+        startedAt: expect.any(Date),
+      })
+      const after = await processingSnapshot(data.receiptId)
+      expect(after.processingStatus).toBe(ProcessingStatus.COMPLETED)
+      expect(after.jobs[0]).toMatchObject({
+        status: JobStatus.COMPLETED,
+        attempt: initialAttempt + 1,
+      })
     },
   )
 })

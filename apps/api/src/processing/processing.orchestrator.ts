@@ -39,20 +39,32 @@ export class ProcessingOrchestrator {
 
     const startedAt = new Date()
 
-    await this.prisma.$transaction([
-      this.prisma.processingJob.update({
-        where: { id: job.id },
+    const started = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.processingJob.updateMany({
+        where: {
+          id: job.id,
+          status: { in: [JobStatus.WAITING, JobStatus.RETRYING, JobStatus.ACTIVE] },
+          receipt: {
+            jobs: {
+              none: { createdAt: { gt: job.createdAt } },
+            },
+          },
+        },
         data: {
           status: 'ACTIVE',
           attempt: { increment: 1 },
           startedAt,
         },
-      }),
-      this.prisma.receipt.update({
+      })
+      if (updated.count === 0) return false
+
+      await tx.receipt.update({
         where: { id: receipt.id },
         data: { processingStatus: 'PROCESSING' },
-      }),
-    ])
+      })
+      return true
+    })
+    if (!started) return
 
     if (!receipt.imageKey || !receipt.mimeType) {
       await this.failJob({
