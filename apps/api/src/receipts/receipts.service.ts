@@ -248,7 +248,7 @@ export class ReceiptsService {
       })
     }
     if (q.search) {
-      const name = { contains: q.search, mode: 'insensitive' as const }
+      const name = { contains: q.search.replace(/[\\%_]/g, '\\$&'), mode: 'insensitive' as const }
       filters.push({ OR: [{ merchant: { name } }, { items: { some: { name } } }] })
     }
     if (cursor) {

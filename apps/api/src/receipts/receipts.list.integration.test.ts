@@ -51,7 +51,7 @@ describe('receipt list integration', () => {
     }
     merchants = [randomUUID(), randomUUID(), randomUUID()]
     await prisma.merchant.createMany({
-      data: ['Северный Магазин', 'LIDL', 'Северный Магазин'].map((name, i) => ({
+      data: ['Северный Магазин', 'LIDL 2% A_B\\', 'Северный Магазин'].map((name, i) => ({
         id: merchants[i]!,
         userId: users[i === 2 ? 1 : 0]!.userId,
         name,
@@ -104,7 +104,9 @@ describe('receipt list integration', () => {
     await prisma.receiptItem.createMany({
       data: [1, 1, 2, 3, 3, 7, 8, 10, 11].map((n, position) => ({
         receiptId: id(n),
-        name: position === 3 ? 'Северный хлеб' : position === 4 ? 'Билет' : 'МОЛОКО',
+        name:
+          ['МОЛОКО', 'МОЛОКО 200 ACB', 'МОЛОКО % _ \\', 'Северный хлеб', 'Билет'][position] ??
+          'МОЛОКО',
         categoryId: position === 2 || position === 4 ? null : groceryId,
         position,
         totalPriceMinor: 100,
@@ -185,6 +187,17 @@ describe('receipt list integration', () => {
     )
     const page = await get({ search: 'молоко', limit: 1 })
     await expectIds({ search: 'молоко', limit: 1, cursor: page.nextCursor! }, [1])
+  })
+
+  it('matches %, _ and backslashes in search literally', async () => {
+    const cases: [string, number[]][] = [
+      ['2%', [3, 4]],
+      ['%', [2, 3, 4]],
+      ['_', [2, 3, 4]],
+      ['a_b', [3, 4]],
+      ['\\', [2, 3, 4]],
+    ]
+    for (const [search, expected] of cases) await expectIds({ search }, expected)
   })
 
   it('rejects invalid parameters and cursors', async () => {
