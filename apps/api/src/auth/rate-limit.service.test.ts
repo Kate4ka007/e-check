@@ -5,6 +5,7 @@ import { UploadRateLimitService } from '../receipts/upload-rate-limit.service'
 
 function redisWithCounts(counts: Record<string, number>) {
   return {
+    getCount: vi.fn(async (key: string) => counts[key] ?? 0),
     incrementWithExpire: vi.fn(async (key: string) => {
       counts[key] = (counts[key] ?? 0) + 1
       return counts[key]
@@ -13,12 +14,13 @@ function redisWithCounts(counts: Record<string, number>) {
 }
 
 describe('RateLimitService', () => {
-  it('allows five login attempts and blocks the sixth', async () => {
+  it('blocks login after five recorded failures', async () => {
     const redis = redisWithCounts({})
     const service = new RateLimitService(redis as unknown as RedisService)
 
     for (let attempt = 0; attempt < 5; attempt++) {
       await expect(service.assertLoginAllowed('a@b.cc', '1.1.1.1')).resolves.toBeUndefined()
+      await service.recordLoginFailure('a@b.cc', '1.1.1.1')
     }
     await expect(service.assertLoginAllowed('a@b.cc', '1.1.1.1')).rejects.toThrow('RATE_LIMITED')
     expect(redis.incrementWithExpire).toHaveBeenCalledWith('login:email:a@b.cc', 900)
@@ -33,18 +35,30 @@ describe('RateLimitService', () => {
     )
   })
 
+  it('rate limits registration per IP', async () => {
+    const redis = redisWithCounts({})
+    const service = new RateLimitService(redis as unknown as RedisService)
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(service.assertRegisterAllowed('2.2.2.2', 2)).resolves.toBeUndefined()
+    }
+    await expect(service.assertRegisterAllowed('2.2.2.2', 2)).rejects.toThrow('RATE_LIMITED')
+    expect(redis.incrementWithExpire).toHaveBeenCalledWith('register:ip:2.2.2.2', 3600)
+  })
+
   it('hashes tokens and IPs with sha256', () => {
     const service = new RateLimitService({} as RedisService)
     expect(service.hashToken('token')).toMatch(/^[0-9a-f]{64}$/)
     expect(service.hashToken('token')).toBe(service.hashToken('token'))
-    expect(service.hashIp('1.1.1.1')).not.toBe('1.1.1.1')
+    expect(service.hashIp('127.0.0.1')).toMatch(/^[0-9a-f]{64}$/)
   })
 
-  it('generates distinct url-safe refresh tokens', () => {
+  it('generates unique url-safe refresh tokens', () => {
     const service = new RateLimitService({} as RedisService)
-    const token = service.generateRefreshToken()
-    expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
-    expect(service.generateRefreshToken()).not.toBe(token)
+    const a = service.generateRefreshToken()
+    const b = service.generateRefreshToken()
+    expect(a).not.toBe(b)
+    expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/)
   })
 })
 

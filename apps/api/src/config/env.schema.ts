@@ -66,6 +66,7 @@ export const EnvSchema = z.object({
 
   UPLOAD_MAX_BYTES: z.coerce.number().int().positive().default(15_728_640),
   UPLOAD_RATE_PER_HOUR: z.coerce.number().int().positive().default(30),
+  REGISTER_RATE_PER_HOUR: z.coerce.number().int().positive().default(10),
 
   REGISTRATION_ENABLED: z
     .string()

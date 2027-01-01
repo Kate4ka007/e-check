@@ -30,14 +30,23 @@ export class AuthService {
     }
   }
 
-  async register(input: {
-    email: string
-    password: string
-    timezone: string
-    baseCurrency: string
-  }) {
+  async register(
+    input: {
+      email: string
+      password: string
+      timezone: string
+      baseCurrency: string
+    },
+    ip = 'unknown',
+  ) {
     if (!this.env.REGISTRATION_ENABLED) {
       throw new ApiError('AUTH_REGISTRATION_DISABLED', 'Registration is disabled', 403)
+    }
+
+    try {
+      await this.rateLimit.assertRegisterAllowed(ip, this.env.REGISTER_RATE_PER_HOUR)
+    } catch {
+      throw new ApiError('RATE_LIMIT_EXCEEDED', 'Too many registration attempts', 429)
     }
 
     this.passwords.assertStrongEnough(input.password)
@@ -65,7 +74,7 @@ export class AuthService {
     try {
       await this.rateLimit.assertLoginAllowed(email, ip)
     } catch {
-      throw new ApiError('AUTH_INVALID_CREDENTIALS', 'Invalid credentials', 401)
+      throw new ApiError('RATE_LIMIT_EXCEEDED', 'Too many login attempts', 429)
     }
 
     const user = await this.prisma.user.findFirst({
@@ -73,6 +82,7 @@ export class AuthService {
     })
 
     if (!user || !(await this.passwords.verifyPassword(password, user.passwordHash))) {
+      await this.rateLimit.recordLoginFailure(email, ip)
       throw new ApiError('AUTH_INVALID_CREDENTIALS', 'Invalid credentials', 401)
     }
 

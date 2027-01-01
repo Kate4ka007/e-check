@@ -27,6 +27,11 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     this.redis.disconnect()
   }
 
+  async getCount(key: string): Promise<number> {
+    const value = await this.redis.get(key)
+    return value ? Number(value) : 0
+  }
+
   async incrementWithExpire(key: string, ttlSeconds: number): Promise<number> {
     const result = await this.redis.eval(INCR_WITH_EXPIRE_SCRIPT, 1, key, ttlSeconds)
     return Number(result)

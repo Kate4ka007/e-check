@@ -20,7 +20,7 @@ export class AuthController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<UserProfile> {
     const input = RegisterRequestSchema.parse(body)
-    const user = await this.auth.register(input)
+    const user = await this.auth.register(input, req.ip ?? 'unknown')
     const tokens = await this.auth.issueTokens(user, req.header('user-agent') ?? undefined, req.ip)
     this.cookies.setAuthCookies(res, tokens.accessToken, tokens.refreshToken)
     return tokens.profile

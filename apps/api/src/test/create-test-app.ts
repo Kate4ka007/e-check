@@ -12,6 +12,7 @@ export async function createTestApp(): Promise<INestApplication> {
   }).compile()
 
   const app = moduleRef.createNestApplication({ bufferLogs: true })
+  app.getHttpAdapter().getInstance().set('trust proxy', 1)
   app.setGlobalPrefix('api/v1')
   app.use(helmet())
   app.use(cookieParser())

@@ -142,9 +142,49 @@ describe('auth edge cases integration', () => {
     const sixth = await request(app.getHttpServer())
       .post('/api/v1/auth/login')
       .send({ email: body.email, password: body.password })
-      .expect(401)
+      .expect(429)
 
-    expect(sixth.body.code).toBe('AUTH_INVALID_CREDENTIALS')
+    expect(sixth.body.code).toBe('RATE_LIMIT_EXCEEDED')
+  })
+
+  it('does not count successful logins against the login rate limit', async () => {
+    const { body } = await registerUser(app)
+
+    for (let i = 0; i < 6; i++) {
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/login')
+        .set('X-Forwarded-For', '203.0.113.10')
+        .send({ email: body.email, password: body.password })
+        .expect(200)
+    }
+  })
+
+  it('rate limits registration per forwarded client IP', async () => {
+    for (let i = 0; i < 10; i++) {
+      await request(app.getHttpServer())
+        .post('/api/v1/auth/register')
+        .set('X-Forwarded-For', '203.0.113.20')
+        .send({
+          email: `rl-${i}-${randomUUID()}@example.com`,
+          password: uniquePassword(),
+          timezone: 'Europe/Minsk',
+          baseCurrency: 'BYN',
+        })
+        .expect(201)
+    }
+
+    const blocked = await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .set('X-Forwarded-For', '203.0.113.20')
+      .send({
+        email: `rl-blocked-${randomUUID()}@example.com`,
+        password: uniquePassword(),
+        timezone: 'Europe/Minsk',
+        baseCurrency: 'BYN',
+      })
+      .expect(429)
+
+    expect(blocked.body.code).toBe('RATE_LIMIT_EXCEEDED')
   })
 
   it('rejects /auth/refresh without cookie or with unknown token', async () => {

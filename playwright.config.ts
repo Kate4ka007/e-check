@@ -56,6 +56,7 @@ export default defineConfig({
       env: {
         ...process.env,
         EXTRACTOR_KIND: 'mock',
+        REGISTER_RATE_PER_HOUR: '100',
       },
     },
     {
