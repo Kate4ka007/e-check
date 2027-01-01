@@ -2,6 +2,7 @@ import { Worker } from 'bullmq'
 import { ensureSystemCategories } from './categories/ensure-system-categories'
 import { loadEnv } from './config/env.schema'
 import { startStuckProcessingJobsWorker } from './processing/stuck-processing-jobs'
+import { startPurgeDeletedReceiptsWorker } from './receipts/purge-deleted-receipts'
 import { RECEIPT_WORKER_OPTIONS } from './receipts/receipt-queue.config'
 import {
   RECEIPT_PROCESSING_QUEUE,
@@ -34,11 +35,13 @@ async function main() {
   })
 
   const stuckJobsWorker = await startStuckProcessingJobsWorker(prisma, env.REDIS_URL)
+  const purgeWorker = await startPurgeDeletedReceiptsWorker(prisma, storage, env.REDIS_URL)
 
   const shutdown = async (signal: string) => {
     console.log(`Worker shutting down (${signal})`)
     await worker.close()
     await stuckJobsWorker.close()
+    await purgeWorker.close()
     cache.close()
     await prisma.$disconnect()
     process.exit(0)
