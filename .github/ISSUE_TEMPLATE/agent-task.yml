@@ -1,0 +1,36 @@
+name: Задача для агента
+description: Агент реализует задачу, добавит тесты, откроет PR и смержит его после зелёного CI и ревью
+title: '[agent] '
+labels: ['agent']
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Что нужно сделать
+      description: Опиши результат, а не способ реализации
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Критерии приёмки
+      description: Как понять, что задача выполнена
+      placeholder: |
+        - ...
+        - ...
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Что не трогать
+      description: Ограничения, файлы или части приложения, которые менять нельзя
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Контекст
+      description: Ссылки, скриншоты, макеты, связанные задачи
+    validations:
+      required: false
