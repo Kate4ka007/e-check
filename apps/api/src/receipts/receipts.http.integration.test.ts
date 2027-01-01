@@ -333,6 +333,20 @@ describe('receipts HTTP integration', () => {
     })
   })
 
+  it('rate limits reprocess using the user upload quota', async () => {
+    const { agent, userId } = await registerAgent(app)
+    const receiptId = await uploadAndProcess(agent, testImage)
+    const redis = new Redis(process.env.REDIS_URL!, { maxRetriesPerRequest: 1 })
+    try {
+      await redis.set(`upload:user:${userId}`, '30', 'EX', 3600)
+    } finally {
+      redis.disconnect()
+    }
+
+    const res = await agent.post(`/api/v1/receipts/${receiptId}/reprocess`).expect(429)
+    expect(res.body.code).toBe('RATE_LIMIT_EXCEEDED')
+  })
+
   it('rejects reprocess for manual receipt with NOT_FOUND', async () => {
     const { agent } = await registerAgent(app)
     const manual = await agent

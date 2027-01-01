@@ -413,6 +413,8 @@ export class ReceiptsService {
       throw new ApiError('PROCESSING_ALREADY_RUNNING', 'Processing is already running', 409)
     }
 
+    await this.uploadRateLimit.assertAllowed(userId)
+
     const requestId = getRequestId() ?? randomUUID()
 
     await this.prisma.$transaction(async (tx) => {
