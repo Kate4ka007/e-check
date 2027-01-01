@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { CategorySlugSchema } from './category.js'
 import {
   ConfidenceLevelSchema,
   EntryModeSchema,
@@ -137,8 +138,63 @@ export const ReceiptListItemSchema = ReceiptDetailSchema.pick({
 
 export type ReceiptListItem = z.infer<typeof ReceiptListItemSchema>
 
+const ReceiptCursorSchema = z.object({
+  value: z.union([z.string(), z.int()]).nullable(),
+  id: z.uuid(),
+})
+
+const cursorValueSchemas = {
+  purchasedAt: z.iso.datetime().nullable(),
+  totalMinor: z.int32().nullable(),
+  createdAt: z.iso.datetime(),
+}
+
+export const ReceiptListQuerySchema = z
+  .object({
+    limit: z
+      .string()
+      .regex(/^\d+$/)
+      .transform(Number)
+      .pipe(z.number().int().min(1).max(100))
+      .default(50),
+    cursor: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .transform((value, ctx) => {
+        try {
+          const base64 = value.replace(/-/g, '+').replace(/_/g, '/')
+          return ReceiptCursorSchema.parse(JSON.parse(atob(base64)))
+        } catch {
+          ctx.addIssue({ code: 'custom', message: 'Некорректный курсор' })
+          return z.NEVER
+        }
+      })
+      .optional(),
+    from: z.iso.date().optional(),
+    to: z.iso.date().optional(),
+    status: ReceiptStatusSchema.optional(),
+    processingStatus: ProcessingStatusSchema.optional(),
+    merchantId: z.uuid().optional(),
+    categoryId: z.union([CategorySlugSchema, z.uuid()]).optional(),
+    search: z.string().optional(),
+    sort: z.enum(['purchasedAt', 'totalMinor', 'createdAt']).default('purchasedAt'),
+    order: z.enum(['asc', 'desc']).default('desc'),
+  })
+  .refine((query) => !query.from || !query.to || query.from <= query.to, {
+    message: 'from позже to',
+    path: ['from'],
+  })
+  .refine(
+    ({ cursor, sort }) => !cursor || cursorValueSchemas[sort].safeParse(cursor.value).success,
+    { message: 'Некорректный курсор', path: ['cursor'] },
+  )
+
+export type ReceiptListQuery = z.infer<typeof ReceiptListQuerySchema>
+
 export const ReceiptListResponseSchema = z.object({
   items: z.array(ReceiptListItemSchema),
+  nextCursor: z.string().nullable(),
+  hasMore: z.boolean(),
 })
 
 export type ReceiptListResponse = z.infer<typeof ReceiptListResponseSchema>

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common'
 import {
   ApiError,
+  CategorySlugSchema,
   EntryModeSchema,
   parseQuantity,
   validateReceiptSum,
@@ -10,6 +11,7 @@ import {
   type ReceiptConfirmResponse,
   type ReceiptDetail,
   type ReceiptListItem,
+  type ReceiptListQuery,
   type ReceiptListResponse,
   type ReceiptPatch,
   type ReceiptProcessingResponse,
@@ -20,6 +22,7 @@ import { randomUUID } from 'node:crypto'
 import { getRequestId } from '../common/request-context'
 import { ENV } from '../config/config.module'
 import type { Env } from '../config/env.schema'
+import type { Prisma } from '../generated/prisma'
 import { PrismaService } from '../prisma/prisma.service'
 import { StorageService } from '../storage/storage.service'
 import { hashBuffer, hashRequest } from './file-signature'
@@ -232,19 +235,67 @@ export class ReceiptsService {
     return { statusCode: 202, body }
   }
 
-  async list(userId: string, limit = 50): Promise<ReceiptListResponse> {
+  async list(userId: string, q: ReceiptListQuery): Promise<ReceiptListResponse> {
+    const { cursor, sort, order } = q
+    const filters: Prisma.ReceiptWhereInput[] = []
+    if (q.categoryId) {
+      filters.push({
+        items: {
+          some: CategorySlugSchema.safeParse(q.categoryId).success
+            ? { category: { slug: q.categoryId, userId: null, isSystem: true } }
+            : { categoryId: q.categoryId },
+        },
+      })
+    }
+    if (q.search) {
+      const name = { contains: q.search, mode: 'insensitive' as const }
+      filters.push({ OR: [{ merchant: { name } }, { items: { some: { name } } }] })
+    }
+    if (cursor) {
+      const op = order === 'asc' ? 'gt' : 'lt'
+      const value =
+        cursor.value !== null && sort !== 'totalMinor' ? new Date(cursor.value) : cursor.value
+      filters.push(
+        value === null
+          ? { [sort]: null, id: { [op]: cursor.id } }
+          : {
+              OR: [
+                { [sort]: { [op]: value } },
+                { [sort]: value, id: { [op]: cursor.id } },
+                ...(sort === 'createdAt' ? [] : [{ [sort]: null }]),
+              ],
+            },
+      )
+    }
+
     const receipts = await this.prisma.receipt.findMany({
-      where: { userId, deletedAt: null },
+      where: {
+        userId,
+        deletedAt: null,
+        status: q.status ?? { not: 'ARCHIVED' },
+        processingStatus: q.processingStatus,
+        merchantId: q.merchantId,
+        purchasedAt: {
+          gte: q.from ? new Date(q.from) : undefined,
+          lte: q.to ? new Date(q.to) : undefined,
+        },
+        AND: filters,
+      },
       include: {
         merchant: { select: { id: true, name: true } },
         _count: { select: { items: true } },
       },
-      orderBy: [{ purchasedAt: 'desc' }, { createdAt: 'desc' }],
-      take: limit,
+      orderBy: [
+        sort === 'createdAt' ? { createdAt: order } : { [sort]: { sort: order, nulls: 'last' } },
+        { id: order },
+      ],
+      take: q.limit + 1,
     })
 
+    const hasMore = receipts.length > q.limit
+    const page = receipts.slice(0, q.limit)
     const items: ReceiptListItem[] = await Promise.all(
-      receipts.map(async (receipt) => ({
+      page.map(async (receipt) => ({
         id: receipt.id,
         purchasedAt: receipt.purchasedAt ? receipt.purchasedAt.toISOString().slice(0, 10) : null,
         currency: receipt.currency,
@@ -260,7 +311,19 @@ export class ReceiptsService {
       })),
     )
 
-    return { items }
+    const last = page[page.length - 1]
+    const lastValue = last?.[sort]
+    const nextCursor =
+      hasMore && last
+        ? Buffer.from(
+            JSON.stringify({
+              value: lastValue instanceof Date ? lastValue.toISOString() : lastValue,
+              id: last.id,
+            }),
+          ).toString('base64url')
+        : null
+
+    return { items, nextCursor, hasMore }
   }
 
   async getById(userId: string, receiptId: string): Promise<ReceiptDetail> {

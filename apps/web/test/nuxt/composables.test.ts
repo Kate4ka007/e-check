@@ -64,9 +64,13 @@ describe('useApi', () => {
         jsonResponse(401, { code: 'AUTH_SESSION_EXPIRED', message: 'expired' }),
       )
       .mockResolvedValueOnce(jsonResponse(200, {}))
-      .mockResolvedValueOnce(jsonResponse(200, { items: [] }))
+      .mockResolvedValueOnce(jsonResponse(200, { items: [], nextCursor: null, hasMore: false }))
     vi.stubGlobal('fetch', fetchMock)
-    await expect(useApi().getReceiptList()).resolves.toEqual({ items: [] })
+    await expect(useApi().getReceiptList()).resolves.toEqual({
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+    })
     expect(fetchMock).toHaveBeenCalledTimes(3)
     expect(String(fetchMock.mock.calls[1]![0])).toContain('/auth/refresh')
   })

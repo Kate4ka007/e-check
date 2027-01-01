@@ -16,6 +16,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express'
 import {
   ApiError,
+  ReceiptListQuerySchema,
   ReceiptPatchSchema,
   type ReceiptConfirmResponse,
   type ReceiptDetail,
@@ -66,7 +67,7 @@ export class ReceiptsController {
 
   @Get()
   async list(@Req() req: Request): Promise<ReceiptListResponse> {
-    return this.receipts.list(req.userId!)
+    return this.receipts.list(req.userId!, ReceiptListQuerySchema.parse(req.query))
   }
 
   @Get(':id/processing')
