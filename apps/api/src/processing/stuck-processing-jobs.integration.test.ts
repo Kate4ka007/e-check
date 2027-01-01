@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import type { INestApplication } from '@nestjs/common'
+import { Queue, type Job } from 'bullmq'
 import request from 'supertest'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { loadEnv } from '../config/env.schema'
@@ -11,7 +13,11 @@ import {
   getTestPrisma,
   resetTestData,
 } from '../test/test-db'
-import { FAIL_STUCK_PROCESSING_JOBS, startStuckProcessingJobsWorker } from './stuck-processing-jobs'
+import {
+  FAIL_STUCK_PROCESSING_JOBS,
+  MAINTENANCE_QUEUE,
+  startStuckProcessingJobsWorker,
+} from './stuck-processing-jobs'
 
 describe('stuck processing jobs integration', () => {
   let app: INestApplication
@@ -95,14 +101,14 @@ describe('stuck processing jobs integration', () => {
     }
     const before = await snapshot()
 
-    let resolveDone!: () => void
-    const done = new Promise<void>((resolve) => {
-      resolveDone = resolve
-    })
+    const redisUrl = loadEnv().REDIS_URL
+    const controlQueue = new Queue(MAINTENANCE_QUEUE, { connection: { url: redisUrl } })
+    await controlQueue.pause()
+    await controlQueue.close()
 
-    const scheduled = await startStuckProcessingJobsWorker(prisma, loadEnv().REDIS_URL)
+    let delayedStuck!: Awaited<ReturnType<typeof createJob>>
+    const scheduled = await startStuckProcessingJobsWorker(prisma, redisUrl)
     try {
-      scheduled.worker.on('completed', () => resolveDone())
       const schedulers = await scheduled.queue.getJobSchedulers()
       expect(schedulers).toHaveLength(1)
       expect(schedulers[0]).toMatchObject({
@@ -111,10 +117,27 @@ describe('stuck processing jobs integration', () => {
         every: 10 * 60 * 1000,
       })
 
+      const initialDone = once(scheduled.worker, 'completed') as Promise<[Job]>
+      await scheduled.queue.resume()
+      const [initialJob] = await initialDone
+      expect(initialJob.name).toBe(FAIL_STUCK_PROCESSING_JOBS)
+      expect(
+        (await prisma.processingJob.findUniqueOrThrow({ where: { id: stuck.jobId } })).status,
+      ).toBe(JobStatus.FAILED)
+
+      delayedStuck = await createJob(userId, JobStatus.ACTIVE, 6)
+
       const delayed = await scheduled.queue.getDelayed()
       expect(delayed).toHaveLength(1)
-      await delayed[0]!.promote()
-      await done
+      const nextJob = delayed[0]!
+      expect(nextJob.name).toBe(FAIL_STUCK_PROCESSING_JOBS)
+      expect(nextJob.delay).toBeGreaterThan(9 * 60 * 1000)
+      expect(nextJob.delay).toBeLessThanOrEqual(10 * 60 * 1000)
+
+      const nextDone = once(scheduled.worker, 'completed') as Promise<[Job]>
+      await nextJob.promote()
+      const [completedJob] = await nextDone
+      expect(completedJob.id).toBe(nextJob.id)
     } finally {
       await scheduled.close()
     }
@@ -129,6 +152,12 @@ describe('stuck processing jobs integration', () => {
     expect(
       (await prisma.receipt.findUniqueOrThrow({ where: { id: stuck.receiptId } })).processingStatus,
     ).toBe(ProcessingStatus.FAILED)
+    expect(
+      await prisma.processingJob.findUniqueOrThrow({ where: { id: delayedStuck.jobId } }),
+    ).toMatchObject({
+      status: JobStatus.FAILED,
+      errorCode: 'PROCESSING_TIMEOUT',
+    })
     expect(
       (await prisma.processingJob.findUniqueOrThrow({ where: { id: fresh.jobId } })).status,
     ).toBe(JobStatus.ACTIVE)
