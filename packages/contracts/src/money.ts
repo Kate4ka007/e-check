@@ -154,6 +154,10 @@ export function distributeSum(totalMinor: number, weights: readonly number[]): n
 
   if (weights.length === 0) return []
 
+  if (totalMinor < 0) {
+    return distributeSum(-totalMinor, weights).map((part) => 0 - part)
+  }
+
   const safeWeights = weights.map((weight) => (weight > 0 ? weight : 0))
   const weightSum = safeWeights.reduce((sum, weight) => sum + weight, 0)
 

@@ -101,9 +101,10 @@ describe('distributeSum edge cases', () => {
     expect(distributeSum(7, [-5, 1])).toEqual([0, 7])
   })
 
-  it.skip('keeps the total for negative sums (bug: remainder is dropped, sum is -9)', () => {
+  it('keeps the total for negative sums', () => {
     const parts = distributeSum(-10, [1, 1, 1])
     expect(parts.reduce((a, b) => a + b, 0)).toBe(-10)
+    expect(distributeSum(-7, [0, 0, 0])).toEqual([-3, -2, -2])
   })
 
   it('rejects a fractional total', () => {
