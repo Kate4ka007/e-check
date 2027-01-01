@@ -167,6 +167,9 @@ jobs:
 
   visual:
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.1-noble
+      options: --ipc=host
     services:
       postgres:
         image: postgres:17
@@ -174,8 +177,6 @@ jobs:
           POSTGRES_USER: receipt
           POSTGRES_PASSWORD: receipt
           POSTGRES_DB: receipt_test
-        ports:
-          - 5433:5432
         options: >-
           --health-cmd "pg_isready -U receipt -d receipt_test"
           --health-interval 5s
@@ -183,25 +184,28 @@ jobs:
           --health-retries 10
       redis:
         image: redis:7
-        ports:
-          - 6379:6379
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      minio:
+        image: docker.io/bitnamilegacy/minio:2025.7.23-debian-12-r5@sha256:b246fe8dad2df87685a0571c7f6b3a1a01c7a738d397c6235807d73cd5bb1ec0
+        env:
+          MINIO_ROOT_USER: minio
+          MINIO_ROOT_PASSWORD: minio123456
     env:
       NODE_ENV: test
       PORT: 3001
       APP_URL: http://localhost:3000
-      DATABASE_URL: postgresql://receipt:receipt@localhost:5433/receipt_test
-      REDIS_URL: redis://localhost:6379/1
+      DATABASE_URL: postgresql://receipt:receipt@postgres:5432/receipt_test
+      REDIS_URL: redis://redis:6379/1
       JWT_ACCESS_SECRET: e2e-test-jwt-secret-123456
       JWT_ACCESS_TTL: 15m
       REFRESH_TTL: 30d
       COOKIE_DOMAIN: ''
       COOKIE_SECURE: 'false'
-      S3_ENDPOINT: http://localhost:9000
+      S3_ENDPOINT: http://minio:9000
       S3_REGION: auto
       S3_BUCKET: receipts-test
       S3_ACCESS_KEY: minio
@@ -224,13 +228,6 @@ jobs:
           node-version: 22.17.1
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Start MinIO
-        run: >-
-          docker run -d --name minio -p 9000:9000
-          -e MINIO_ROOT_USER=minio -e MINIO_ROOT_PASSWORD=minio123456
-          cgr.dev/chainguard/minio:latest@sha256:474964d16792c39330e2c0abbf52ed515c3e4ac0fcdec977705ee1eae4e63e60
-          server /data
-      - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm --filter @receipt-tracker/api exec prisma migrate deploy
       - run: pnpm test:visual
       - uses: actions/upload-artifact@v4
