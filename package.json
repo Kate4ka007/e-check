@@ -20,7 +20,7 @@
     "db:generate": "pnpm --filter @receipt-tracker/api db:generate",
     "db:migrate": "pnpm --filter @receipt-tracker/api db:migrate",
     "db:seed": "pnpm --filter @receipt-tracker/api db:seed",
-    "test": "pnpm --filter @receipt-tracker/contracts test && pnpm --filter @receipt-tracker/api test",
+    "test": "pnpm --filter @receipt-tracker/contracts test && pnpm --filter @receipt-tracker/api test && pnpm --filter @receipt-tracker/web test",
     "test:integration": "pnpm --filter @receipt-tracker/api test:integration",
     "test:e2e": "volta run --node 22.17.1 -- playwright test",
     "test:e2e:ui": "volta run --node 22.17.1 -- playwright test --ui",
