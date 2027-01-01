@@ -98,7 +98,7 @@ export const ReceiptItemInputSchema = ReceiptItemSchema.omit({
   position: true,
   confidence: true,
 }).extend({
-  id: z.string().optional(),
+  id: z.uuid().optional(),
 })
 
 export type ReceiptItemInput = z.infer<typeof ReceiptItemInputSchema>

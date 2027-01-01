@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 export const RegisterRequestSchema = z.object({
   email: z.email().transform((value) => value.toLowerCase()),
-  password: z.string().min(10),
+  password: z.string().min(10).max(128),
   timezone: z.string().min(1),
   baseCurrency: z
     .string()
@@ -14,7 +14,7 @@ export type RegisterRequest = z.infer<typeof RegisterRequestSchema>
 
 export const LoginRequestSchema = z.object({
   email: z.email().transform((value) => value.toLowerCase()),
-  password: z.string().min(1),
+  password: z.string().min(1).max(128),
 })
 
 export type LoginRequest = z.infer<typeof LoginRequestSchema>

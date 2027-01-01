@@ -49,3 +49,20 @@ describe('LoginRequestSchema', () => {
     )
   })
 })
+
+describe('password max length', () => {
+  it('rejects passwords longer than 128 characters', () => {
+    const longPassword = 'a'.repeat(129)
+    expect(
+      RegisterRequestSchema.safeParse({
+        email: 'a@b.cc',
+        password: longPassword,
+        timezone: 'Europe/Minsk',
+        baseCurrency: 'BYN',
+      }).success,
+    ).toBe(false)
+    expect(LoginRequestSchema.safeParse({ email: 'a@b.cc', password: longPassword }).success).toBe(
+      false,
+    )
+  })
+})

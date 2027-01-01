@@ -71,9 +71,15 @@ describe('ReceiptPatchSchema', () => {
 })
 
 describe('ReceiptItemInputSchema', () => {
-  it('accepts items with and without an id', () => {
+  it('accepts items with a UUID id or without an id and rejects non-UUID ids', () => {
     expect(ReceiptItemInputSchema.safeParse(item).success).toBe(true)
-    expect(ReceiptItemInputSchema.safeParse({ ...item, id: 'abc' }).success).toBe(true)
+    expect(
+      ReceiptItemInputSchema.safeParse({
+        ...item,
+        id: '00000000-0000-4000-8000-000000000001',
+      }).success,
+    ).toBe(true)
+    expect(ReceiptItemInputSchema.safeParse({ ...item, id: 'not-a-uuid' }).success).toBe(false)
   })
 
   it('rejects an empty name and unknown units', () => {

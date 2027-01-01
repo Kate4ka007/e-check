@@ -327,12 +327,13 @@ export class ReceiptsService {
       })
 
       if (patch.items !== undefined) {
+        const existingItemIds = new Set(receipt.items.map((item) => item.id))
         await tx.receiptItem.deleteMany({ where: { receiptId } })
 
         if (patch.items.length > 0) {
           await tx.receiptItem.createMany({
             data: patch.items.map((item, index) => ({
-              id: item.id && !item.id.startsWith('new-') ? item.id : randomUUID(),
+              id: item.id && existingItemIds.has(item.id) ? item.id : randomUUID(),
               receiptId,
               categoryId: categories.resolveDbId(item.categoryId),
               position: index,
