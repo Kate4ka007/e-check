@@ -1,7 +1,6 @@
 name: Задача для агента
 description: Агент реализует задачу, добавит тесты, откроет PR и смержит его после зелёного CI и ревью
 title: '[agent] '
-labels: ['agent']
 body:
   - type: textarea
     id: goal
