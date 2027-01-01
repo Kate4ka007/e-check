@@ -1,4 +1,8 @@
+import { assertLocalTestServices } from './e2e/local-services-guard.js'
+
 import { defineConfig, devices } from '@playwright/test'
+
+assertLocalTestServices()
 
 const reuseExistingServer = !process.env.CI
 
