@@ -20,6 +20,7 @@ import {
   resetTestData,
 } from '../test/test-db'
 import { createProcessingOrchestrator } from './processing.orchestrator'
+import { failStuckProcessingJobs } from './stuck-processing-jobs'
 
 function uniquePassword(): string {
   return `Tst-${randomUUID().slice(0, 12)}!9Xk`
@@ -618,4 +619,191 @@ describe('worker and processing orchestrator integration', () => {
     const merchants = await getTestPrisma().merchant.findMany({ where: { userId: first.userId } })
     expect(merchants).toHaveLength(1)
   })
+
+  type LateOutcome = 'success' | 'failure' | 'exception'
+
+  function delayedExtraction(outcome: LateOutcome) {
+    let markStarted!: () => void
+    let release!: () => void
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    const released = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { extractor } = makeExtractor(async (): Promise<ExtractionResult> => {
+      markStarted()
+      await released
+      if (outcome === 'exception') throw new Error('late socket error')
+      if (outcome === 'failure') {
+        return {
+          ok: false,
+          data: null,
+          raw: null,
+          model: 'late-vision',
+          durationMs: 10,
+          costMicros: 0,
+          attempts: 1,
+          errorCode: 'EXTRACTION_FAILED',
+          errorMessage: 'late extraction error',
+        }
+      }
+      return {
+        ok: true,
+        data: sampleParsed({ total: '9.99' }),
+        raw: { source: 'late' },
+        model: 'late-vision',
+        durationMs: 10,
+        costMicros: 0,
+        attempts: 1,
+      }
+    })
+    return { orchestrator: buildOrchestrator(extractor).orchestrator, started, release }
+  }
+
+  async function timeoutJob(jobId: string) {
+    const prisma = getTestPrisma()
+    await prisma.processingJob.update({
+      where: { id: jobId },
+      data: { createdAt: new Date(Date.now() - 6 * 60 * 1000) },
+    })
+    await failStuckProcessingJobs(prisma)
+  }
+
+  function processingSnapshot(receiptId: string) {
+    return getTestPrisma().receipt.findUniqueOrThrow({
+      where: { id: receiptId },
+      include: {
+        items: { orderBy: { position: 'asc' } },
+        jobs: { orderBy: { createdAt: 'asc' } },
+      },
+    })
+  }
+
+  it.each<LateOutcome>(['success', 'failure', 'exception'])(
+    'discards late %s of a timed-out job and completes the BullMQ job without retry',
+    async (outcome) => {
+      const { agent } = await registerAgent(app)
+      const data = await uploadReceipt(agent)
+      const delayed = delayedExtraction(outcome)
+      const env = loadEnv()
+      const queueName = `receipt-timeout-test-${randomUUID()}`
+      const queue = new Queue<ReceiptProcessingJobData>(queueName, {
+        connection: { url: env.REDIS_URL },
+      })
+      let resolveDone!: () => void
+      const done = new Promise<void>((resolve) => {
+        resolveDone = resolve
+      })
+      const worker = new Worker<ReceiptProcessingJobData>(
+        queueName,
+        async (job) => {
+          await delayed.orchestrator.process(job.data)
+        },
+        { connection: { url: env.REDIS_URL }, concurrency: 1 },
+      )
+      worker.on('completed', () => resolveDone())
+      worker.on('failed', () => resolveDone())
+
+      try {
+        const queued = await queue.add('process', data, {
+          attempts: 3,
+          backoff: { type: 'fixed', delay: 50 },
+        })
+        await delayed.started
+        await timeoutJob(data.jobId)
+        const before = await processingSnapshot(data.receiptId)
+        expect(before.processingStatus).toBe('FAILED')
+        expect(before.jobs[0]).toMatchObject({
+          status: 'FAILED',
+          errorCode: 'PROCESSING_TIMEOUT',
+        })
+
+        delayed.release()
+        await done
+
+        expect(await processingSnapshot(data.receiptId)).toEqual(before)
+        const finished = await queue.getJob(queued.id!)
+        expect(await finished!.getState()).toBe('completed')
+        expect(finished!.attemptsMade).toBe(1)
+      } finally {
+        delayed.release()
+        await worker.close()
+        await queue.obliterate({ force: true })
+        await queue.close()
+      }
+    },
+  )
+
+  it.each<{ outcome: LateOutcome; stage: 'pending' | 'active' | 'completed' }>([
+    { outcome: 'success', stage: 'pending' },
+    { outcome: 'failure', stage: 'active' },
+    { outcome: 'exception', stage: 'active' },
+    { outcome: 'success', stage: 'completed' },
+    { outcome: 'failure', stage: 'completed' },
+    { outcome: 'exception', stage: 'completed' },
+  ])(
+    'does not overwrite restarted recognition with old late $outcome when new job is $stage',
+    async ({ outcome, stage }) => {
+      const { agent } = await registerAgent(app)
+      const data = await uploadReceipt(agent)
+      const prisma = getTestPrisma()
+      const old = delayedExtraction(outcome)
+      const oldProcessing = old.orchestrator.process(data)
+      await old.started
+      await timeoutJob(data.jobId)
+
+      await agent.post(`/api/v1/receipts/${data.receiptId}/reprocess`).expect(202)
+      const newJob = await prisma.processingJob.findFirstOrThrow({
+        where: { receiptId: data.receiptId, id: { not: data.jobId } },
+      })
+      const newData = {
+        receiptId: data.receiptId,
+        userId: data.userId,
+        requestId: newJob.requestId,
+      }
+      const next = delayedExtraction('success')
+      let newProcessing: Promise<void> | undefined
+      try {
+        if (stage !== 'pending') {
+          newProcessing = next.orchestrator.process(newData)
+          await next.started
+        }
+        if (stage === 'completed') {
+          next.release()
+          await newProcessing
+        }
+
+        const before = await processingSnapshot(data.receiptId)
+        old.release()
+        await expect(oldProcessing).resolves.toBeUndefined()
+        expect(await processingSnapshot(data.receiptId)).toEqual(before)
+
+        if (stage === 'pending') {
+          newProcessing = next.orchestrator.process(newData)
+        }
+        next.release()
+        await newProcessing
+
+        const after = await processingSnapshot(data.receiptId)
+        expect(after.processingStatus).toBe('COMPLETED')
+        expect(after.totalMinor).toBe(999)
+        expect(after.items).toHaveLength(1)
+        expect(after.jobs.find((job) => job.id === data.jobId)).toMatchObject({
+          status: 'FAILED',
+          errorCode: 'PROCESSING_TIMEOUT',
+        })
+        expect(after.jobs.find((job) => job.id === newJob.id)).toMatchObject({
+          status: 'COMPLETED',
+          providerModel: 'late-vision',
+          errorCode: null,
+        })
+      } finally {
+        old.release()
+        next.release()
+        await oldProcessing
+        await newProcessing
+      }
+    },
+  )
 })

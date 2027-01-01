@@ -1,4 +1,4 @@
-import type { PrismaClient } from '../generated/prisma'
+import { JobStatus, type PrismaClient } from '../generated/prisma'
 import type { Env } from '../config/env.schema'
 import type { ReceiptExtractor } from '../extraction/receipt-extractor'
 import type { ReceiptProcessingJobData } from '../receipts/receipt-queue.service'
@@ -6,6 +6,8 @@ import type { StorageService } from '../storage/storage.service'
 import { isRetryableProcessingError } from './processing-retry'
 import { ReceiptNormalizer } from './receipt-normalizer'
 import { mergeReprocessResult } from './receipt-reprocess.merge'
+
+class RetryableProcessingError extends Error {}
 
 export class ProcessingOrchestrator {
   private readonly normalizer: ReceiptNormalizer
@@ -35,17 +37,6 @@ export class ProcessingOrchestrator {
     })
     if (!job) return
 
-    if (!receipt.imageKey || !receipt.mimeType) {
-      await this.failJob({
-        jobId: job.id,
-        receiptId: receipt.id,
-        errorCode: 'RECEIPT_IMAGE_INVALID',
-        errorMessage: 'Receipt has no image to process',
-        finishedAt: new Date(),
-      })
-      return
-    }
-
     const startedAt = new Date()
 
     await this.prisma.$transaction([
@@ -62,6 +53,17 @@ export class ProcessingOrchestrator {
         data: { processingStatus: 'PROCESSING' },
       }),
     ])
+
+    if (!receipt.imageKey || !receipt.mimeType) {
+      await this.failJob({
+        jobId: job.id,
+        receiptId: receipt.id,
+        errorCode: 'RECEIPT_IMAGE_INVALID',
+        errorMessage: 'Receipt has no image to process',
+        finishedAt: new Date(),
+      })
+      return
+    }
 
     try {
       const user = await this.prisma.user.findFirstOrThrow({
@@ -121,6 +123,22 @@ export class ProcessingOrchestrator {
       const merged = mergeReprocessResult(receipt, normalized)
 
       await this.prisma.$transaction(async (tx) => {
+        const updated = await tx.processingJob.updateMany({
+          where: { id: job.id, status: JobStatus.ACTIVE },
+          data: {
+            status: 'COMPLETED',
+            providerModel: extraction.model,
+            finishedAt,
+            durationMs: extraction.durationMs,
+            costMicros: extraction.costMicros,
+            rawResultKey: merged.rawResultKey,
+            rawResultExpiresAt: merged.rawResultExpiresAt,
+            errorCode: null,
+            errorMessage: null,
+          },
+        })
+        if (updated.count === 0) return
+
         if (!merged.preserveItems) {
           await tx.receiptItem.deleteMany({ where: { receiptId: receipt.id } })
         }
@@ -159,23 +177,10 @@ export class ProcessingOrchestrator {
             })),
           })
         }
-
-        await tx.processingJob.update({
-          where: { id: job.id },
-          data: {
-            status: 'COMPLETED',
-            providerModel: extraction.model,
-            finishedAt,
-            durationMs: extraction.durationMs,
-            costMicros: extraction.costMicros,
-            rawResultKey: merged.rawResultKey,
-            rawResultExpiresAt: merged.rawResultExpiresAt,
-            errorCode: null,
-            errorMessage: null,
-          },
-        })
       })
     } catch (error) {
+      if (error instanceof RetryableProcessingError) throw error
+
       await this.failJob({
         jobId: job.id,
         receiptId: receipt.id,
@@ -201,9 +206,9 @@ export class ProcessingOrchestrator {
     const maxAttempts = job?.maxAttempts ?? this.env.EXTRACTOR_MAX_ATTEMPTS
     const retry = isRetryableProcessingError(input.errorCode) && attempts < maxAttempts
 
-    await this.prisma.$transaction([
-      this.prisma.processingJob.update({
-        where: { id: input.jobId },
+    const saved = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.processingJob.updateMany({
+        where: { id: input.jobId, status: JobStatus.ACTIVE },
         data: {
           status: retry ? 'RETRYING' : 'FAILED',
           providerModel: input.providerModel,
@@ -213,15 +218,18 @@ export class ProcessingOrchestrator {
           errorCode: input.errorCode,
           errorMessage: input.errorMessage,
         },
-      }),
-      this.prisma.receipt.update({
+      })
+      if (updated.count === 0) return false
+
+      await tx.receipt.update({
         where: { id: input.receiptId },
         data: { processingStatus: retry ? 'PROCESSING' : 'FAILED' },
-      }),
-    ])
+      })
+      return true
+    })
 
-    if (retry) {
-      throw new Error(input.errorMessage)
+    if (saved && retry) {
+      throw new RetryableProcessingError(input.errorMessage)
     }
   }
 }
