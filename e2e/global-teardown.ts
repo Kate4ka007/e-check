@@ -10,14 +10,14 @@ export default async function globalTeardown() {
   }
 
   try {
-    const pid = readFileSync(pidFile, 'utf8').trim()
+    const pid = Number(readFileSync(pidFile, 'utf8').trim())
     if (process.platform === 'win32') {
       execSync(`taskkill /PID ${pid} /T /F`, { stdio: 'ignore' })
     } else {
-      process.kill(Number(pid), 'SIGTERM')
+      process.kill(-pid, 'SIGTERM')
     }
     unlinkSync(pidFile)
   } catch {
-    // worker already stopped
+    return
   }
 }
