@@ -18,7 +18,7 @@ export default defineConfig({
     timeout: 15_000,
     toHaveScreenshot: {
       animations: 'disabled',
-      maxDiffPixelRatio: 0.01,
+      maxDiffPixels: 100,
     },
   },
   reporter: process.env.CI ? [['github'], ['html', { open: 'never' }]] : 'list',
