@@ -6,13 +6,24 @@ test('redirects an expired session to login and returns to the original page', a
   context,
 }) => {
   const { email, password } = await registerUser(page)
-  await page.goto('/analytics')
-  await expect(page.getByRole('heading', { name: 'Расходы' })).toBeVisible()
+  await page.route(
+    '**/api/v1/analytics/overview*',
+    async (route) => {
+      await route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'INTERNAL_ERROR', message: 'boom' }),
+      })
+    },
+    { times: 1 },
+  )
+  await page.goto('/analytics?period=week')
+  await expect(page.getByText('Не удалось загрузить аналитику.')).toBeVisible()
+  await page.waitForLoadState('networkidle')
 
   await context.clearCookies()
   const refresh = page.waitForResponse('**/api/v1/auth/refresh')
-  await page.getByRole('combobox', { name: 'Период' }).click()
-  await page.getByRole('option', { name: 'Эта неделя' }).click()
+  await page.getByRole('button', { name: 'Повторить' }).click()
   expect((await refresh).status()).toBe(401)
 
   await expect(page).toHaveURL(/\/login\?redirect=/)
@@ -32,6 +43,7 @@ test('refreshes an expired access token without logging out', async ({ page, con
   const { email } = await registerUser(page)
   await page.goto('/analytics?period=week')
   await expect(page.getByRole('heading', { name: 'Расходы' })).toBeVisible()
+  await page.waitForLoadState('networkidle')
 
   await context.clearCookies({ name: 'access_token' })
   const refresh = page.waitForResponse('**/api/v1/auth/refresh')
