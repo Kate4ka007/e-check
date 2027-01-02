@@ -83,6 +83,7 @@ export const AnalyticsByCategorySchema = z.object({
   currency: z.string().length(3),
   totalMinor: z.number().int(),
   items: z.array(AnalyticsCategoryItemSchema),
+  excludedCurrencies: AnalyticsSummarySchema.shape.excludedCurrencies,
 })
 
 export type AnalyticsByCategory = z.infer<typeof AnalyticsByCategorySchema>
@@ -98,6 +99,7 @@ export const AnalyticsByMerchantSchema = z.object({
   currency: z.string().length(3),
   totalMinor: z.number().int(),
   items: z.array(AnalyticsMerchantItemSchema),
+  excludedCurrencies: AnalyticsSummarySchema.shape.excludedCurrencies,
 })
 
 export type AnalyticsByMerchant = z.infer<typeof AnalyticsByMerchantSchema>
@@ -111,14 +113,15 @@ export const AnalyticsTimelinePointSchema = z.object({
 export const AnalyticsTimelineSchema = z.object({
   currency: z.string().length(3),
   points: z.array(AnalyticsTimelinePointSchema),
+  excludedCurrencies: AnalyticsSummarySchema.shape.excludedCurrencies,
 })
 
 export type AnalyticsTimeline = z.infer<typeof AnalyticsTimelineSchema>
 
 export const AnalyticsOverviewSchema = z.object({
   summary: AnalyticsSummarySchema,
-  byCategory: AnalyticsByCategorySchema,
-  timeline: AnalyticsTimelineSchema,
+  byCategory: AnalyticsByCategorySchema.omit({ excludedCurrencies: true }),
+  timeline: AnalyticsTimelineSchema.omit({ excludedCurrencies: true }),
 })
 
 export type AnalyticsOverview = z.infer<typeof AnalyticsOverviewSchema>

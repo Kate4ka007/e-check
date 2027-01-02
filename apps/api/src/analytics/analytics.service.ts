@@ -90,33 +90,39 @@ export class AnalyticsService {
   async byCategory(query: AnalyticsQuery) {
     const user = await this.currentUser()
     const resolved = resolveRange(user.timezone, query)
-    const receipts = (await this.load(resolved.range)).filter(
-      (receipt) => receipt.currency === user.baseCurrency,
-    )
+    const current = await this.load(resolved.range)
+    const receipts = current.filter((receipt) => receipt.currency === user.baseCurrency)
     const breakdown = categoryBreakdown(receipts)
-    return { currency: user.baseCurrency, ...breakdown }
+    return {
+      currency: user.baseCurrency,
+      ...breakdown,
+      excludedCurrencies: excludedCurrencies(current, user.baseCurrency),
+    }
   }
 
   async byMerchant(query: AnalyticsQuery): Promise<AnalyticsByMerchant> {
     const user = await this.currentUser()
     const resolved = resolveRange(user.timezone, query)
-    const receipts = (await this.load(resolved.range)).filter(
-      (receipt) => receipt.currency === user.baseCurrency,
-    )
+    const current = await this.load(resolved.range)
+    const receipts = current.filter((receipt) => receipt.currency === user.baseCurrency)
     const breakdown = merchantBreakdown(receipts)
-    return { currency: user.baseCurrency, ...breakdown }
+    return {
+      currency: user.baseCurrency,
+      ...breakdown,
+      excludedCurrencies: excludedCurrencies(current, user.baseCurrency),
+    }
   }
 
   async timeline(query: AnalyticsQuery) {
     const user = await this.currentUser()
     const resolved = resolveRange(user.timezone, query)
     const granularity: AnalyticsGranularity = query.granularity ?? 'day'
-    const receipts = (await this.load(resolved.range)).filter(
-      (receipt) => receipt.currency === user.baseCurrency,
-    )
+    const current = await this.load(resolved.range)
+    const receipts = current.filter((receipt) => receipt.currency === user.baseCurrency)
     return {
       currency: user.baseCurrency,
       points: buildTimeline(receipts, resolved.range, granularity),
+      excludedCurrencies: excludedCurrencies(current, user.baseCurrency),
     }
   }
 
