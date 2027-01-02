@@ -306,10 +306,10 @@
 ```text
 [x] Границы периодов в таймзоне пользователя
 [x] GET /analytics/summary со сравнением с предыдущим периодом
-[ ] GET /analytics/by-category с бакетом uncategorized
+[x] GET /analytics/by-category с бакетом uncategorized
 [x] GET /analytics/by-merchant
-[ ] GET /analytics/timeline с нулями в пустых точках
-[ ] Обработка нескольких валют через excludedCurrencies
+[x] GET /analytics/timeline с нулями в пустых точках
+[x] Обработка нескольких валют через excludedCurrencies
 [ ] Тест инварианта: разбивка сходится к итогу
 [ ] Frontend: дашборд
 [ ] Frontend: графики

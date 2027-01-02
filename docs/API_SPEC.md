@@ -492,7 +492,8 @@ GET /api/v1/analytics/overview
   "items": [
     { "categoryId": "...", "slug": "groceries", "amountMinor": 31200, "share": 0.645 },
     { "categoryId": null, "slug": "uncategorized", "amountMinor": 2150, "share": 0.044 }
-  ]
+  ],
+  "excludedCurrencies": [{ "currency": "PLN", "receiptCount": 3 }]
 }
 ```
 
@@ -511,7 +512,8 @@ GET /api/v1/analytics/overview
   "items": [
     { "merchantId": "...", "name": "LIDL", "amountMinor": 31200, "share": 0.645 },
     { "merchantId": null, "name": null, "amountMinor": 2150, "share": 0.044 }
-  ]
+  ],
+  "excludedCurrencies": [{ "currency": "PLN", "receiptCount": 3 }]
 }
 ```
 
@@ -557,7 +559,8 @@ GET /api/v1/analytics/overview
   "points": [
     { "date": "2026-08-01", "amountMinor": 1250, "receiptCount": 1 },
     { "date": "2026-08-02", "amountMinor": 0, "receiptCount": 0 }
-  ]
+  ],
+  "excludedCurrencies": [{ "currency": "PLN", "receiptCount": 3 }]
 }
 ```
 
@@ -568,6 +571,9 @@ GET /api/v1/analytics/overview
 
 Принимает те же параметры. Ответ объединяет `summary`, `byCategory` и `timeline`.
 Этот метод использует страница аналитики; `summary` остаётся отдельным методом.
+
+`excludedCurrencies` возвращается один раз, в `summary.excludedCurrencies`.
+На верхнем уровне ответа и во вложенных `byCategory` и `timeline` этого поля нет.
 
 ### Несколько валют
 
@@ -584,6 +590,20 @@ GET /api/v1/analytics/overview
 
 Складывать разные валюты по выдуманному курсу нельзя — это молча
 неверные цифры, худший вид ошибки в приложении о деньгах.
+
+- Отдельные методы `summary`, `by-category`, `by-merchant` и `timeline` всегда
+  возвращают `excludedCurrencies` на верхнем уровне ответа. Это чеки текущего периода
+  в валютах, отличных от `User.baseCurrency`, сгруппированные по валюте:
+  `{ "currency": "PLN", "receiptCount": 3 }`. Сортировка — по коду валюты;
+  если таких чеков нет — `[]`.
+- Учитываются чеки текущего пользователя в статусах `CONFIRMED` и `ARCHIVED`
+  по общим правилам раздела 7. `DRAFT`, чеки с `deletedAt` и чеки вне текущего периода,
+  в том числе предыдущего, не учитываются. Отсутствие категории или магазина на учёт не влияет.
+- В `timeline` поле относится ко всему запрошенному периоду и не зависит от `granularity`.
+  В отдельные точки `points` оно не добавляется.
+- Если в текущем периоде есть только чеки в других валютах, их валюты всё равно
+  возвращаются в `excludedCurrencies`.
+- Суммы считаются только в `User.baseCurrency`, без конвертации.
 
 ---
 
