@@ -1,6 +1,5 @@
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import type { ReceiptListItem, ReceiptListResponse } from '../packages/contracts/src/receipt.js'
 import { registerUser } from './helpers.js'
 
 const corsHeaders = {
@@ -8,7 +7,7 @@ const corsHeaders = {
   'Access-Control-Allow-Credentials': 'true',
 }
 
-function listItem(index: number): ReceiptListItem {
+function listItem(index: number) {
   return {
     id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
     purchasedAt: '2026-01-10',
@@ -144,7 +143,7 @@ test('loads the second page on scroll and retries a failed page on mobile', asyn
       const cursor = new URL(route.request().url()).searchParams.get('cursor')
       cursors.push(cursor)
       if (!cursor) {
-        const body: ReceiptListResponse = {
+        const body = {
           items: Array.from({ length: 12 }, (_, index) => listItem(index + 1)),
           nextCursor: 'second_page',
           hasMore: true,
@@ -162,7 +161,7 @@ test('loads the second page on scroll and retries a failed page on mobile', asyn
         return
       }
       await secondGate
-      const body: ReceiptListResponse = {
+      const body = {
         items: [listItem(13), listItem(14)],
         nextCursor: null,
         hasMore: false,
