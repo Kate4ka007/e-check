@@ -10,13 +10,19 @@ import {
   type AdvancedBudgetProgress,
   type AnalyticsGranularity,
 } from '@receipt-tracker/contracts'
-import { sampleBudgets, sampleMonthAnalytics } from '~/fixtures/sampleAnalytics'
+import {
+  sampleBudgets,
+  sampleMerchantAnalytics,
+  sampleMonthAnalytics,
+} from '~/fixtures/sampleAnalytics'
 
+type Breakdown = 'categories' | 'merchants'
 type Preset = 'week' | 'month' | 'prev_month' | 'year' | 'custom'
 type Applied = { preset: Preset; from: string; to: string }
 
 const PRESETS: Preset[] = ['week', 'month', 'prev_month', 'year', 'custom']
 const DEFAULT_PRESET: Preset = 'month'
+const BREAKDOWNS: Breakdown[] = ['categories', 'merchants']
 
 const { t } = useT()
 const api = useApi()
@@ -39,6 +45,16 @@ function initialApplied(): Applied {
   const period = queryValue(route.query.period) as Preset
   if (PRESETS.includes(period) && period !== 'custom') return { preset: period, from: '', to: '' }
   return { preset: DEFAULT_PRESET, from: '', to: '' }
+}
+
+const breakdown = ref<Breakdown>(route.query.breakdown === 'merchants' ? 'merchants' : 'categories')
+
+function selectBreakdown(value: Breakdown) {
+  breakdown.value = value
+  const query = { ...route.query }
+  if (value === 'merchants') query.breakdown = 'merchants'
+  else delete query.breakdown
+  void router.replace({ query })
 }
 
 const applied = ref<Applied>(initialApplied())
@@ -84,13 +100,21 @@ const apiQuery = computed(() => {
 })
 
 const { data, status, error, refresh } = useAnalyticsOverview(apiQuery)
+const {
+  data: merchants,
+  status: merchantsStatus,
+  error: merchantsError,
+  refresh: refreshMerchants,
+} = useAnalyticsByMerchant(apiQuery)
 
 onMounted(() => {
   void refresh()
+  void refreshMerchants()
 })
 
 watch(apiQuery, () => {
   void refresh()
+  void refreshMerchants()
 })
 
 watch(preset, (value) => {
@@ -209,8 +233,32 @@ const budgetItems = computed<AdvancedBudgetProgress[]>(() => {
   })
 })
 
+const merchantsLoading = computed(
+  () => merchantsStatus.value === 'pending' || merchantsStatus.value === 'idle',
+)
+
+const merchantItems = computed(() => {
+  if (sample.value && view.value) return sampleMerchantAnalytics(view.value.summary.currency).items
+  if (merchantsStatus.value !== 'success') return []
+  return merchants.value?.items ?? []
+})
+
+const breakdownItems = computed(() =>
+  breakdown.value === 'merchants'
+    ? merchantItems.value.map((item) => ({
+        key: item.merchantId ?? 'none',
+        label: item.name ?? t('analytics.merchants.none'),
+        amountMinor: item.amountMinor,
+      }))
+    : (view.value?.byCategory.items ?? []).map((item) => ({
+        key: item.slug + (item.categoryId ?? ''),
+        label: t(`category.${item.slug}`),
+        amountMinor: item.amountMinor,
+      })),
+)
+
 const maxCategory = computed(() => {
-  const amounts = view.value?.byCategory.items.map((item) => Math.abs(item.amountMinor)) ?? []
+  const amounts = breakdownItems.value.map((item) => Math.abs(item.amountMinor))
   return Math.max(1, ...amounts)
 })
 
@@ -246,9 +294,7 @@ const dayValues = computed(
   () => view.value?.timeline.points.map((point) => point.amountMinor) ?? [],
 )
 const dayCaptions = computed(() => view.value?.timeline.points.map((point) => point.date) ?? [])
-const pieItems = computed(
-  () => view.value?.byCategory.items.filter((item) => item.amountMinor > 0) ?? [],
-)
+const pieItems = computed(() => breakdownItems.value.filter((item) => item.amountMinor > 0))
 
 function changeText(percent: number | null) {
   if (percent === null) return t('analytics.changeNoBase')
@@ -431,15 +477,48 @@ function dayNumber(iso: string) {
           </template>
         </section>
 
-        <section class="mt-8" :aria-label="t('analytics.categories')">
-          <h2 class="mb-3 text-sm font-semibold text-(--ui-text-highlighted)">
-            {{ t('analytics.categories') }}
-          </h2>
-          <ul class="space-y-3">
-            <li v-for="item in view.byCategory.items" :key="item.slug + (item.categoryId ?? '')">
+        <section class="mt-8" :aria-label="t(`analytics.breakdown.${breakdown}`)">
+          <div class="mb-3 flex flex-wrap gap-2">
+            <UButton
+              v-for="key in BREAKDOWNS"
+              :key="key"
+              :label="t(`analytics.breakdown.${key}`)"
+              size="sm"
+              :color="breakdown === key ? 'primary' : 'neutral'"
+              :variant="breakdown === key ? 'subtle' : 'soft'"
+              :aria-pressed="breakdown === key"
+              @click="selectBreakdown(key)"
+            />
+          </div>
+          <div
+            v-if="breakdown === 'merchants' && !sample && merchantsLoading"
+            class="py-16 text-center"
+          >
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-6 animate-spin text-(--ui-text-muted)"
+            />
+          </div>
+          <div
+            v-else-if="breakdown === 'merchants' && !sample && merchantsError"
+            class="rounded-lg border border-(--ui-border) px-6 py-10 text-center"
+          >
+            <p class="text-sm text-(--ui-text-muted)">{{ t('analytics.error') }}</p>
+            <UButton class="mt-4" color="neutral" variant="soft" @click="refreshMerchants()">
+              {{ t('analytics.retry') }}
+            </UButton>
+          </div>
+          <p
+            v-else-if="breakdown === 'merchants' && !merchantItems.length"
+            class="text-sm text-(--ui-text-muted)"
+          >
+            {{ t('analytics.merchants.empty') }}
+          </p>
+          <ul v-else class="space-y-3">
+            <li v-for="item in breakdownItems" :key="item.key">
               <div class="mb-1 flex items-baseline justify-between gap-3 text-sm">
                 <span class="min-w-0 truncate text-(--ui-text)">
-                  {{ t(`category.${item.slug}`) }}
+                  {{ item.label }}
                 </span>
                 <span class="tabular shrink-0 text-(--ui-text-highlighted)">
                   {{ formatMoney(item.amountMinor, view.summary.currency) }}
@@ -453,7 +532,7 @@ function dayNumber(iso: string) {
                     width: `${Math.max(2, Math.round((Math.abs(item.amountMinor) / maxCategory) * 100))}%`,
                   }"
                   role="img"
-                  :aria-label="`${t(`category.${item.slug}`)} ${formatMoney(item.amountMinor, view.summary.currency)}`"
+                  :aria-label="`${item.label} ${formatMoney(item.amountMinor, view.summary.currency)}`"
                 />
               </div>
             </li>
@@ -473,13 +552,21 @@ function dayNumber(iso: string) {
           />
         </section>
 
-        <section class="mt-8" :aria-label="t('analytics.chart.pie')">
+        <section
+          v-if="
+            breakdown === 'categories' ||
+            sample ||
+            (merchantsStatus === 'success' && merchantItems.length > 0)
+          "
+          class="mt-8"
+          :aria-label="t('analytics.chart.pie')"
+        >
           <h2 class="mb-3 text-sm font-semibold text-(--ui-text-highlighted)">
             {{ t('analytics.chart.pie') }}
           </h2>
           <AnalyticsChart
             kind="pie"
-            :labels="pieItems.map((item) => t(`category.${item.slug}`))"
+            :labels="pieItems.map((item) => item.label)"
             :values="pieItems.map((item) => item.amountMinor)"
             :currency="view.summary.currency"
           />

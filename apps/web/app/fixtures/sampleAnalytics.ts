@@ -1,4 +1,9 @@
-import type { AdvancedBudget, AnalyticsOverview, BudgetSlug } from '@receipt-tracker/contracts'
+import type {
+  AdvancedBudget,
+  AnalyticsByMerchant,
+  AnalyticsOverview,
+  BudgetSlug,
+} from '@receipt-tracker/contracts'
 
 function eachDay(from: string, to: string): string[] {
   const dates: string[] = []
@@ -80,6 +85,22 @@ export function sampleMonthAnalytics(
       items: CATEGORIES.map((item) => ({ ...item, share: item.amountMinor / totalMinor })),
     },
     timeline: { currency, points },
+  }
+}
+
+const MERCHANTS = [
+  { merchantId: 'sample-grocery', name: 'Продуктовый магазин', amountMinor: 19800 },
+  { merchantId: 'sample-cafe', name: 'Кафе', amountMinor: 11000 },
+  { merchantId: 'sample-pharmacy', name: 'Аптека', amountMinor: 5990 },
+]
+
+export function sampleMerchantAnalytics(currency: string): AnalyticsByMerchant {
+  const totalMinor = MERCHANTS.reduce((sum, item) => sum + item.amountMinor, 0)
+  return {
+    currency,
+    totalMinor,
+    items: MERCHANTS.map((item) => ({ ...item, share: item.amountMinor / totalMinor })),
+    excludedCurrencies: [],
   }
 }
 
