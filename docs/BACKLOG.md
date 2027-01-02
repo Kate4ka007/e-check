@@ -304,8 +304,8 @@
 ## M6 — аналитика
 
 ```text
-[ ] Границы периодов в таймзоне пользователя
-[ ] GET /analytics/summary со сравнением с предыдущим периодом
+[x] Границы периодов в таймзоне пользователя
+[x] GET /analytics/summary со сравнением с предыдущим периодом
 [ ] GET /analytics/by-category с бакетом uncategorized
 [ ] GET /analytics/by-merchant
 [ ] GET /analytics/timeline с нулями в пустых точках
