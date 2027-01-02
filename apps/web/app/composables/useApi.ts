@@ -220,10 +220,12 @@ export function useApi() {
     async deleteAdvancedBudget(id: string): Promise<void> {
       await request(`/budgets/advanced/${id}`, { method: 'DELETE' })
     },
-    async getReceiptList(
-      query?: Pick<ReceiptListQueryInput, 'cursor'>,
-    ): Promise<ReceiptListResponse> {
-      const search = query?.cursor ? `?${new URLSearchParams({ cursor: query.cursor })}` : ''
+    async getReceiptList(query?: ReceiptListQueryInput): Promise<ReceiptListResponse> {
+      const params = new URLSearchParams()
+      for (const [key, value] of Object.entries(query ?? {})) {
+        if (value !== undefined && value !== '') params.set(key, String(value))
+      }
+      const search = params.size ? `?${params.toString()}` : ''
       const payload = await request<unknown>(`/receipts${search}`)
       return ReceiptListResponseSchema.parse(payload)
     },

@@ -1,18 +1,22 @@
-import type { ReceiptDetail } from '@receipt-tracker/contracts'
+import type { ReceiptDetail, ReceiptListQueryInput } from '@receipt-tracker/contracts'
 
 /**
  * Чеки пользователя из API. Фикстуры spike больше не используются в UI.
  */
-export function useReceiptList() {
+export function useReceiptList(query: MaybeRefOrGetter<ReceiptListQueryInput>) {
   const api = useApi()
 
-  const first = useAsyncData('receipts', () => api.getReceiptList(), {
+  const first = useAsyncData('receipts', () => api.getReceiptList(toValue(query)), {
     immediate: false,
   })
 
   const next = useAsyncData(
     'receipts-next',
-    () => api.getReceiptList({ cursor: first.data.value!.nextCursor! }),
+    () =>
+      api.getReceiptList({
+        ...toValue(query),
+        cursor: first.data.value!.nextCursor!,
+      }),
     { immediate: false, dedupe: 'defer' },
   )
 
@@ -41,6 +45,14 @@ export function useReceiptList() {
       first.data.value = { ...page, items: [...items.values()] }
     }
   }
+
+  watch(
+    () => JSON.stringify(toValue(query)),
+    () => {
+      void refresh()
+    },
+    { flush: 'sync' },
+  )
 
   return {
     data: computed(() => first.data.value?.items ?? []),
