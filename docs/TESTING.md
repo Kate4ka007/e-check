@@ -163,7 +163,15 @@ Testcontainers не используется: тестовая база подн
 ```text
 для любого набора четов:
   sum(by-category.amountMinor) === summary.totalMinor
+  sum(by-merchant.amountMinor) === summary.totalMinor
+  sum(timeline.amountMinor) === summary.totalMinor   (day, week, month)
+  sum(timeline.receiptCount) === summary.receiptCount
 ```
+
+Вложенные части `overview` совпадают с ответами отдельных методов `summary`,
+`by-category` и `timeline`; `excludedCurrencies` в `overview` находится только
+в `summary`. Список `excludedCurrencies` одинаков, включая порядок,
+у `summary`, `by-category`, `by-merchant`, `timeline` и `overview.summary`.
 
 Проверяется на наборе, включающем неудобные случаи: чек со скидкой на весь
 чек, чек без позиций, чек с депозитом за тару, чек, где сумма позиций

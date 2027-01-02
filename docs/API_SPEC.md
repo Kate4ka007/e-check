@@ -575,6 +575,13 @@ GET /api/v1/analytics/overview
 `excludedCurrencies` возвращается один раз, в `summary.excludedCurrencies`.
 На верхнем уровне ответа и во вложенных `byCategory` и `timeline` этого поля нет.
 
+Для одного пользователя и одного периода итоговая сумма `summary` равна сумме
+элементов `by-category`, сумме элементов `by-merchant` и сумме точек `timeline`
+при любой детализации (`day`, `week`, `month`). Вложенный `overview.summary` совпадает
+с отдельным `summary`; `overview.byCategory` и `overview.timeline` совпадают
+с отдельными `by-category` и `timeline` за исключением поля `excludedCurrencies`,
+которое в `overview` возвращается только в `summary`.
+
 ### Несколько валют
 
 Конвертации в MVP нет. Если у пользователя есть чеки в разных валютах,

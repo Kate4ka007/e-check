@@ -310,7 +310,7 @@
 [x] GET /analytics/by-merchant
 [x] GET /analytics/timeline с нулями в пустых точках
 [x] Обработка нескольких валют через excludedCurrencies
-[ ] Тест инварианта: разбивка сходится к итогу
+[x] Тест инварианта: разбивка сходится к итогу
 [ ] Frontend: дашборд
 [ ] Frontend: графики
 [ ] Frontend: выбор диапазона дат
