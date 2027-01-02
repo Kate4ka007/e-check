@@ -9,6 +9,16 @@ import { StorageService } from '../storage/storage.service'
 
 async function main() {
   const env = loadEnv()
+  const dbHost = URL.canParse(env.DATABASE_URL) ? new URL(env.DATABASE_URL).hostname : ''
+  const localHosts = ['localhost', '127.0.0.1', '[::1]', 'postgres', 'postgres-test']
+  if (env.NODE_ENV === 'production' || !localHosts.includes(dbHost)) {
+    console.error(
+      'Очистка чеков запрещена при NODE_ENV=production и разрешена только для локальной базы ' +
+        `(${localHosts.join(', ')}).`,
+    )
+    process.exit(1)
+  }
+
   const prisma = new PrismaClient()
   const storage = new StorageService(env)
 
