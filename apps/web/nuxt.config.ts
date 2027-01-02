@@ -2,7 +2,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
 
 const rootDir = dirname(fileURLToPath(import.meta.url))
-const contractsEntry = resolve(rootDir, '../../packages/contracts/src/index.ts')
+const contractsEntry = resolve(rootDir, 'contracts/index.ts')
 
 const vercelOrigin = process.env.VERCEL_PROJECT_PRODUCTION_URL
   ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
