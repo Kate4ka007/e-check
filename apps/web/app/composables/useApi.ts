@@ -2,6 +2,7 @@ import {
   AdvancedBudgetListSchema,
   AdvancedBudgetSchema,
   AnalyticsByCategorySchema,
+  AnalyticsByMerchantSchema,
   AnalyticsOverviewSchema,
   AnalyticsSummarySchema,
   AnalyticsTimelineSchema,
@@ -17,6 +18,7 @@ import {
   type AdvancedBudgetInput,
   type AdvancedBudgetList,
   type AnalyticsByCategory,
+  type AnalyticsByMerchant,
   type AnalyticsOverview,
   type AnalyticsSummary,
   type AnalyticsTimeline,
@@ -182,6 +184,10 @@ export function useApi() {
     async analyticsByCategory(query = 'period=month'): Promise<AnalyticsByCategory> {
       const payload = await request<unknown>(`/analytics/by-category?${query}`)
       return AnalyticsByCategorySchema.parse(payload)
+    },
+    async analyticsByMerchant(query = 'period=month'): Promise<AnalyticsByMerchant> {
+      const payload = await request<unknown>(`/analytics/by-merchant?${query}`)
+      return AnalyticsByMerchantSchema.parse(payload)
     },
     async analyticsTimeline(query = 'period=month&granularity=day'): Promise<AnalyticsTimeline> {
       const payload = await request<unknown>(`/analytics/timeline?${query}`)
