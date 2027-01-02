@@ -79,7 +79,6 @@ function getPeriods() {
 }
 
 const filtersOpen = ref(false)
-
 function detectPeriod({ from, to }: Pick<ReceiptListQueryInput, 'from' | 'to'>): Period {
   if (!from && !to) return 'all'
   const periods = getPeriods()
@@ -127,7 +126,6 @@ function applyFilters() {
   updateFilters({ from: '', to: '', status: '', ...draft.value })
   filtersOpen.value = false
 }
-
 const dayMonth = (value: string) => `${value.slice(8, 10)}.${value.slice(5, 7)}`
 
 const chips = computed(() => {
@@ -150,7 +148,8 @@ const chips = computed(() => {
 
 const isDesktop = ref(import.meta.client && window.matchMedia('(min-width: 640px)').matches)
 
-const FilterContainer = computed(() => resolveComponent(isDesktop.value ? 'UPopover' : 'UDrawer'))
+const popover = resolveComponent('UPopover')
+const drawer = resolveComponent('UDrawer')
 const containerProps = computed(() =>
   isDesktop.value
     ? { content: { align: 'end', 'aria-label': t('receipt.list.filters') } }
@@ -239,11 +238,15 @@ watch(
           type="search"
           icon="i-lucide-search"
           class="min-w-0 flex-1"
-          :ui="{ base: 'max-sm:ps-7 max-sm:pe-1.5', leading: 'max-sm:ps-2' }"
+          :ui="{ base: 'max-sm:pe-1.5' }"
           :placeholder="t(isDesktop ? 'receipt.list.search' : 'receipt.list.searchShort')"
           :aria-label="t('receipt.list.search')"
         />
-        <component :is="FilterContainer" v-model:open="filtersOpen" v-bind="containerProps">
+        <component
+          :is="isDesktop ? popover : drawer"
+          v-model:open="filtersOpen"
+          v-bind="containerProps"
+        >
           <UButton
             color="neutral"
             variant="outline"
@@ -343,7 +346,6 @@ watch(
           @update:model-value="setSorting($event)"
         />
       </div>
-
       <div v-if="chips.length" class="flex flex-wrap items-center gap-2">
         <UBadge
           v-for="chip in chips"
@@ -352,7 +354,7 @@ watch(
           variant="soft"
           class="max-w-full rounded-full"
         >
-          <span class="truncate">{{ chip.label }}</span>
+          {{ chip.label }}
           <button
             type="button"
             :aria-label="t('receipt.list.removeFilter', { filter: chip.label })"
