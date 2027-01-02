@@ -64,7 +64,7 @@ const route = useRoute()
           <NuxtLink
             v-if="auth.user"
             to="/account"
-            class="hidden truncate rounded-md px-1 text-xs hover:text-(--ui-text-highlighted) sm:block"
+            class="hidden w-96 shrink-0 truncate rounded-md px-1 text-xs hover:text-(--ui-text-highlighted) sm:block"
             :class="
               route.path.startsWith('/account')
                 ? 'font-medium text-(--ui-text-highlighted)'
