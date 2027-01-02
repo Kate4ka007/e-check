@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto'
 import type { INestApplication } from '@nestjs/common'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import request from 'supertest'
-import { AnalyticsByMerchantSchema, AnalyticsSummarySchema } from '@receipt-tracker/contracts'
+import {
+  AnalyticsByCategorySchema,
+  AnalyticsByMerchantSchema,
+  AnalyticsOverviewSchema,
+  AnalyticsSummarySchema,
+  AnalyticsTimelineSchema,
+} from '@receipt-tracker/contracts'
 import { createTestApp } from '../test/create-test-app'
 import {
   disconnectTestPrisma,
@@ -87,6 +93,12 @@ async function seedReceipts(inputs: Omit<Parameters<typeof seedReceipt>[0], 'ite
   })
 }
 
+const analyticsBreakdownEndpoints = [
+  { path: 'by-category', parse: (body: unknown) => AnalyticsByCategorySchema.strict().parse(body) },
+  { path: 'by-merchant', parse: (body: unknown) => AnalyticsByMerchantSchema.strict().parse(body) },
+  { path: 'timeline', parse: (body: unknown) => AnalyticsTimelineSchema.strict().parse(body) },
+]
+
 const emptySummary = {
   period: { from: '2026-08-01', to: '2026-08-31' },
   currency: 'BYN',
@@ -165,6 +177,13 @@ describe('analytics integration', () => {
     expect(
       res.body.timeline.points.every((p: { amountMinor: number }) => p.amountMinor === 0),
     ).toBe(true)
+
+    for (const { path, parse } of analyticsBreakdownEndpoints) {
+      const detail = await agent
+        .get('/api/v1/analytics/' + path + '?from=2026-08-01&to=2026-08-03')
+        .expect(200)
+      expect(parse(detail.body).excludedCurrencies).toEqual([])
+    }
   })
 
   it('ignores draft and soft-deleted receipts and includes archived receipts', async () => {
@@ -214,6 +233,7 @@ describe('analytics integration', () => {
     await seedReceipt({ userId, purchasedAt: '2026-08-03', totalMinor: 500, currency: 'EUR' })
     await seedReceipt({ userId, purchasedAt: '2026-08-04', totalMinor: 300, currency: 'EUR' })
     await seedReceipt({ userId, purchasedAt: '2026-08-05', totalMinor: 400, currency: 'USD' })
+    await seedReceipt({ userId, purchasedAt: '2026-08-06', totalMinor: 200, currency: 'AUD' })
 
     const res = await agent
       .get('/api/v1/analytics/summary?from=2026-08-01&to=2026-08-31')
@@ -222,9 +242,31 @@ describe('analytics integration', () => {
     expect(res.body.totalMinor).toBe(1000)
     expect(res.body.receiptCount).toBe(1)
     expect(res.body.excludedCurrencies).toEqual([
+      { currency: 'AUD', receiptCount: 1 },
       { currency: 'EUR', receiptCount: 2 },
       { currency: 'USD', receiptCount: 1 },
     ])
+
+    for (const { path, parse } of analyticsBreakdownEndpoints) {
+      const detail = await agent
+        .get('/api/v1/analytics/' + path + '?from=2026-08-01&to=2026-08-31')
+        .expect(200)
+      const parsed = parse(detail.body)
+      expect(parsed.currency).toBe('BYN')
+      expect(parsed.excludedCurrencies).toEqual([
+        { currency: 'AUD', receiptCount: 1 },
+        { currency: 'EUR', receiptCount: 2 },
+        { currency: 'USD', receiptCount: 1 },
+      ])
+      expect(parsed.excludedCurrencies).toEqual(res.body.excludedCurrencies)
+      if ('points' in parsed) {
+        expect(parsed.points.reduce((sum, point) => sum + point.amountMinor, 0)).toBe(1000)
+        expect(parsed.points.reduce((sum, point) => sum + point.receiptCount, 0)).toBe(1)
+      } else {
+        expect(parsed.totalMinor).toBe(1000)
+        expect(parsed.items.map((item) => [item.amountMinor, item.share])).toEqual([[1000, 1]])
+      }
+    }
   })
 
   it('computes by-category breakdown including uncategorized gap', async () => {
@@ -308,6 +350,12 @@ describe('analytics integration', () => {
     expect(res.body.timeline.points).toEqual([
       { date: '2026-08-15', amountMinor: 1200, receiptCount: 1 },
     ])
+
+    expect(AnalyticsOverviewSchema.safeParse(res.body).success).toBe(true)
+    expect(res.body.summary).toHaveProperty('excludedCurrencies', [])
+    expect(res.body).not.toHaveProperty('excludedCurrencies')
+    expect(res.body.byCategory).not.toHaveProperty('excludedCurrencies')
+    expect(res.body.timeline).not.toHaveProperty('excludedCurrencies')
   })
 
   it('supports period presets including today and month', async () => {
@@ -356,6 +404,28 @@ describe('analytics integration', () => {
     expect(res.body.summary.currency).toBe('EUR')
     expect(res.body.summary.totalMinor).toBe(2500)
     expect(res.body.summary.excludedCurrencies).toEqual([{ currency: 'BYN', receiptCount: 1 }])
+
+    for (const { path, parse } of analyticsBreakdownEndpoints) {
+      const current = await agent
+        .get('/api/v1/analytics/' + path + '?from=2026-08-01&to=2026-08-31')
+        .expect(200)
+      expect(parse(current.body)).toMatchObject({
+        currency: 'EUR',
+        excludedCurrencies: [{ currency: 'BYN', receiptCount: 1 }],
+      })
+
+      const foreignOnly = await agent
+        .get('/api/v1/analytics/' + path + '?from=2026-08-11&to=2026-08-11')
+        .expect(200)
+      const parsed = parse(foreignOnly.body)
+      expect(parsed.currency).toBe('EUR')
+      expect(parsed.excludedCurrencies).toEqual([{ currency: 'BYN', receiptCount: 1 }])
+      if ('points' in parsed) {
+        expect(parsed.points).toEqual([{ date: '2026-08-11', amountMinor: 0, receiptCount: 0 }])
+      } else {
+        expect(parsed).toMatchObject({ totalMinor: 0, items: [] })
+      }
+    }
   })
 
   it('isolates summary, previous period and excluded currencies between users', async () => {
@@ -393,6 +463,14 @@ describe('analytics integration', () => {
       ...emptySummary,
       period: { from: '2026-10-01', to: '2026-10-31' },
     })
+
+    for (const { path, parse } of analyticsBreakdownEndpoints) {
+      const detailUrl = '/api/v1/analytics/' + path + '?from=2026-08-01&to=2026-08-31'
+      const detailA = await userA.agent.get(detailUrl).expect(200)
+      const detailB = await userB.agent.get(detailUrl).expect(200)
+      expect(parse(detailA.body).excludedCurrencies).toEqual([{ currency: 'USD', receiptCount: 1 }])
+      expect(parse(detailB.body).excludedCurrencies).toEqual([{ currency: 'PLN', receiptCount: 1 }])
+    }
   })
 
   it('ignores drafts and deleted receipts in the previous period and excluded currencies', async () => {
@@ -408,6 +486,8 @@ describe('analytics integration', () => {
       { userId, purchasedAt: '2026-08-06', totalMinor: 100, currency: 'PLN', status: 'ARCHIVED' },
       { userId, purchasedAt: '2026-08-07', totalMinor: 100, currency: 'USD', status: 'DRAFT' },
       { userId, purchasedAt: '2026-08-08', totalMinor: 100, currency: 'EUR', deletedAt },
+      { userId, purchasedAt: '2026-08-09', totalMinor: 100, currency: 'PLN', status: 'CONFIRMED' },
+      { userId, purchasedAt: '2026-09-01', totalMinor: 100, currency: 'GBP' },
     ])
 
     const res = await agent
@@ -417,8 +497,15 @@ describe('analytics integration', () => {
       totalMinor: 3000,
       receiptCount: 1,
       previousPeriod: { totalMinor: 1500, changePercent: 100 },
-      excludedCurrencies: [{ currency: 'PLN', receiptCount: 1 }],
+      excludedCurrencies: [{ currency: 'PLN', receiptCount: 2 }],
     })
+
+    for (const { path, parse } of analyticsBreakdownEndpoints) {
+      const detail = await agent
+        .get('/api/v1/analytics/' + path + '?from=2026-08-01&to=2026-08-31')
+        .expect(200)
+      expect(parse(detail.body).excludedCurrencies).toEqual([{ currency: 'PLN', receiptCount: 2 }])
+    }
   })
 
   it.each([
@@ -637,6 +724,10 @@ describe('analytics integration', () => {
           { merchantId: zed.id, name: 'Zed', amountMinor: 1000, share: 0.2 },
           { merchantId: null, name: null, amountMinor: 1000, share: 0.2 },
         ],
+        excludedCurrencies: [
+          { currency: 'EUR', receiptCount: 2 },
+          { currency: 'USD', receiptCount: 1 },
+        ],
       })
       expect(parsed.items.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(parsed.totalMinor)
       const summary = await agent.get('/api/v1/analytics/summary' + range).expect(200)
@@ -663,6 +754,7 @@ describe('analytics integration', () => {
             { merchantId: merchant.id, name: 'LIDL', amountMinor: totalMinor, share: 0.5 },
             { merchantId: null, name: null, amountMinor: totalMinor, share: 0.5 },
           ],
+          excludedCurrencies: [],
         })
       }
 
@@ -683,7 +775,12 @@ describe('analytics integration', () => {
       ])
 
       const empty = await a.agent.get(url + '?from=2026-10-01&to=2026-10-31').expect(200)
-      expect(empty.body).toEqual({ currency: 'BYN', totalMinor: 0, items: [] })
+      expect(empty.body).toEqual({
+        currency: 'BYN',
+        totalMinor: 0,
+        items: [],
+        excludedCurrencies: [],
+      })
       const invalid = await a.agent.get(url + '?from=2026-08-31&to=2026-08-01').expect(422)
       expect(invalid.body.code).toBe('VALIDATION_FAILED')
     })
@@ -704,6 +801,7 @@ describe('analytics integration', () => {
             currency: 'BYN',
             totalMinor,
             items: [{ merchantId: null, name: null, amountMinor: totalMinor, share: 1 }],
+            excludedCurrencies: [],
           })
         }
       }
