@@ -7,7 +7,10 @@ import {
   AnalyticsByMerchantSchema,
   AnalyticsOverviewSchema,
   AnalyticsSummarySchema,
+  AnalyticsGranularitySchema,
   AnalyticsTimelineSchema,
+  type AnalyticsQuery,
+  type AnalyticsSummary,
 } from '@receipt-tracker/contracts'
 import { createTestApp } from '../test/create-test-app'
 import {
@@ -654,6 +657,349 @@ describe('analytics integration', () => {
       totalMinor: 3100,
       receiptCount: 31,
       previousPeriod: { totalMinor: 1000, changePercent: 210 },
+    })
+  })
+
+  describe('analytics invariant', () => {
+    type Expected = Pick<
+      AnalyticsSummary,
+      'period' | 'totalMinor' | 'receiptCount' | 'excludedCurrencies'
+    >
+    type Boundary = [date: string, amount: number, currency?: string]
+
+    const december: Expected = {
+      period: { from: '2026-12-01', to: '2026-12-31' },
+      totalMinor: 3340,
+      receiptCount: 8,
+      excludedCurrencies: [
+        { currency: 'GBP', receiptCount: 1 },
+        { currency: 'PLN', receiptCount: 1 },
+        { currency: 'USD', receiptCount: 1 },
+      ],
+    }
+    const january: Expected = {
+      period: { from: '2027-01-01', to: '2027-01-31' },
+      totalMinor: 5600,
+      receiptCount: 9,
+      excludedCurrencies: [
+        { currency: 'EUR', receiptCount: 1 },
+        { currency: 'JPY', receiptCount: 1 },
+        { currency: 'PLN', receiptCount: 2 },
+        { currency: 'USD', receiptCount: 1 },
+      ],
+    }
+    const newYearRange: Expected = {
+      period: { from: '2026-12-30', to: '2027-01-05' },
+      totalMinor: 6960,
+      receiptCount: 13,
+      excludedCurrencies: [
+        { currency: 'EUR', receiptCount: 1 },
+        { currency: 'PLN', receiptCount: 3 },
+        { currency: 'USD', receiptCount: 2 },
+      ],
+    }
+    const newYearBoundaries: Boundary[] = [
+      ['2026-11-30', 10],
+      ['2026-12-01', 20],
+      ['2026-12-29', 40, 'GBP'],
+      ['2026-12-30', 80],
+      ['2027-01-02', 160],
+      ['2027-01-05', 320, 'EUR'],
+      ['2027-01-06', 640, 'JPY'],
+      ['2027-01-31', 1280],
+      ['2027-02-01', 2560],
+    ]
+
+    it.each<{
+      timezone: string
+      days: string[]
+      boundaries: Boundary[]
+      checks: Array<[AnalyticsQuery, Expected]>
+    }>([
+      {
+        timezone: 'Pacific/Kiritimati',
+        days: ['2026-12-31', '2027-01-01'],
+        boundaries: newYearBoundaries,
+        checks: [
+          [
+            { period: 'today' },
+            {
+              period: { from: '2027-01-01', to: '2027-01-01' },
+              totalMinor: 3200,
+              receiptCount: 5,
+              excludedCurrencies: [
+                { currency: 'PLN', receiptCount: 2 },
+                { currency: 'USD', receiptCount: 1 },
+              ],
+            },
+          ],
+          [{ period: 'month' }, january],
+          [{}, january],
+          [newYearRange.period, newYearRange],
+        ],
+      },
+      {
+        timezone: 'America/Los_Angeles',
+        days: ['2026-12-31', '2027-01-01'],
+        boundaries: newYearBoundaries,
+        checks: [
+          [
+            { period: 'today' },
+            {
+              period: { from: '2026-12-31', to: '2026-12-31' },
+              totalMinor: 3200,
+              receiptCount: 5,
+              excludedCurrencies: [
+                { currency: 'PLN', receiptCount: 1 },
+                { currency: 'USD', receiptCount: 1 },
+              ],
+            },
+          ],
+          [{ period: 'month' }, december],
+          [{}, december],
+          [newYearRange.period, newYearRange],
+        ],
+      },
+      {
+        timezone: 'Europe/Berlin',
+        days: ['2026-03-28', '2026-03-29'],
+        boundaries: [
+          ['2026-03-26', 40, 'GBP'],
+          ['2026-03-27', 80],
+          ['2026-03-30', 160],
+          ['2026-04-02', 320, 'EUR'],
+          ['2026-04-03', 640, 'JPY'],
+        ],
+        checks: [
+          [
+            { from: '2026-03-27', to: '2026-04-02' },
+            { ...newYearRange, period: { from: '2026-03-27', to: '2026-04-02' } },
+          ],
+          [
+            { from: '2026-06-10', to: '2026-06-12' },
+            {
+              period: { from: '2026-06-10', to: '2026-06-12' },
+              totalMinor: 0,
+              receiptCount: 0,
+              excludedCurrencies: [],
+            },
+          ],
+          [
+            { from: '2026-07-10', to: '2026-07-12' },
+            {
+              period: { from: '2026-07-10', to: '2026-07-12' },
+              totalMinor: 0,
+              receiptCount: 0,
+              excludedCurrencies: [
+                { currency: 'PLN', receiptCount: 1 },
+                { currency: 'USD', receiptCount: 1 },
+              ],
+            },
+          ],
+        ],
+      },
+    ])('keeps totals, breakdowns and excluded currencies consistent in $timezone', async (test) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:30:00Z') })
+      const { agent, userId } = await registerAgent(app, {
+        timezone: test.timezone,
+        baseCurrency: 'BYN',
+      })
+      const other = await registerAgent(app, { timezone: test.timezone, baseCurrency: 'BYN' })
+      async function seedMerchant(name: string) {
+        return getTestPrisma().merchant.create({
+          data: { userId, name, normalizedName: name.trim().toLowerCase() },
+        })
+      }
+      const lidl = await seedMerchant('LIDL')
+      const alpha = await seedMerchant('Alpha')
+
+      const bulk: Parameters<typeof seedReceipts>[0] = test.boundaries.flatMap(
+        ([purchasedAt, totalMinor, currency]) => [
+          { userId, purchasedAt, totalMinor, merchantId: null },
+          ...(currency ? [{ userId, purchasedAt, totalMinor: 7000, currency }] : []),
+        ],
+      )
+      const deletedAt = new Date('2026-12-31T22:00:00Z')
+
+      await Promise.all(
+        test.days.flatMap((purchasedAt, index) => {
+          const base = { userId, purchasedAt }
+          bulk.push(
+            { ...base, totalMinor: 300, merchantId: null, status: 'ARCHIVED' },
+            { ...base, totalMinor: 9000, status: 'DRAFT', merchantId: lidl.id },
+            { ...base, totalMinor: 9000, deletedAt, merchantId: null },
+            { ...base, totalMinor: 9000, currency: 'USD', status: 'DRAFT' },
+            { ...base, totalMinor: 9000, currency: 'CAD', status: 'DRAFT' },
+            { ...base, totalMinor: 9000, currency: 'PLN', deletedAt },
+            { ...base, totalMinor: 9000, currency: 'CHF', deletedAt, status: 'ARCHIVED' },
+            { userId: other.userId, purchasedAt, totalMinor: 9000 },
+            { userId: other.userId, purchasedAt, totalMinor: 9000, currency: 'SEK' },
+          )
+          if (index === 1) {
+            bulk.push({ ...base, totalMinor: 450, currency: 'PLN', merchantId: null })
+          }
+          return [
+            seedReceipt({
+              ...base,
+              totalMinor: 1000,
+              merchantId: lidl.id,
+              items: [
+                { slug: 'groceries', totalPriceMinor: 600 },
+                { slug: 'transport', totalPriceMinor: 250 },
+                { slug: 'health', totalPriceMinor: 150 },
+              ],
+            }),
+            seedReceipt({
+              ...base,
+              totalMinor: 800,
+              status: 'ARCHIVED',
+              merchantId: alpha.id,
+              items: [{ slug: 'health', totalPriceMinor: 500 }],
+            }),
+            seedReceipt({
+              ...base,
+              totalMinor: 200,
+              merchantId: null,
+              items: [{ slug: null, totalPriceMinor: 200 }],
+            }),
+            seedReceipt({
+              ...base,
+              totalMinor: 900,
+              merchantId: lidl.id,
+              items: [{ slug: 'groceries', totalPriceMinor: 2000 }],
+            }),
+            seedReceipt({
+              ...base,
+              totalMinor: 500,
+              currency: 'USD',
+              merchantId: index === 0 ? lidl.id : null,
+              items: [{ slug: index === 0 ? 'groceries' : null, totalPriceMinor: 500 }],
+            }),
+            seedReceipt({
+              ...base,
+              totalMinor: 400,
+              currency: 'PLN',
+              status: 'ARCHIVED',
+              merchantId: index === 0 ? null : alpha.id,
+              items: index === 0 ? [] : [{ slug: 'transport', totalPriceMinor: 400 }],
+            }),
+          ]
+        }),
+      )
+      if (test.timezone === 'Europe/Berlin') {
+        bulk.push(
+          { userId, purchasedAt: '2026-07-10', totalMinor: 500, currency: 'USD' },
+          { userId, purchasedAt: '2026-07-12', totalMinor: 400, currency: 'PLN' },
+        )
+      }
+      await seedReceipts(bulk)
+
+      function get(path: string, query: AnalyticsQuery) {
+        return agent
+          .get('/api/v1/analytics/' + path)
+          .query(query)
+          .expect(200)
+      }
+      const sum = (items: Array<{ amountMinor: number }>) =>
+        items.reduce((total, item) => total + item.amountMinor, 0)
+
+      async function check(query: AnalyticsQuery, expected: Expected) {
+        const [summaryRes, categoryRes, merchantRes] = await Promise.all([
+          get('summary', query),
+          get('by-category', query),
+          get('by-merchant', query),
+        ])
+        const summary = AnalyticsSummarySchema.parse(summaryRes.body)
+        const byCategory = AnalyticsByCategorySchema.parse(categoryRes.body)
+        const byMerchant = AnalyticsByMerchantSchema.parse(merchantRes.body)
+        const { excludedCurrencies: _categoryExcluded, ...categoryRest } = byCategory
+        const context = JSON.stringify(query)
+
+        expect(
+          {
+            period: summary.period,
+            totalMinor: summary.totalMinor,
+            receiptCount: summary.receiptCount,
+          },
+          context,
+        ).toEqual({
+          period: expected.period,
+          totalMinor: expected.totalMinor,
+          receiptCount: expected.receiptCount,
+        })
+        for (const amount of [
+          sum(byCategory.items),
+          sum(byMerchant.items),
+          byCategory.totalMinor,
+          byMerchant.totalMinor,
+        ]) {
+          expect(amount, context).toBe(expected.totalMinor)
+        }
+        for (const response of [summary, byCategory, byMerchant]) {
+          expect(response.currency, context).toBe('BYN')
+          expect(response.excludedCurrencies, context).toEqual(expected.excludedCurrencies)
+        }
+
+        for (const granularity of AnalyticsGranularitySchema.options) {
+          const detailQuery = { ...query, granularity }
+          const [timelineRes, overviewRes] = await Promise.all([
+            get('timeline', detailQuery),
+            get('overview', detailQuery),
+          ])
+          expect(overviewRes.body).not.toHaveProperty('excludedCurrencies')
+          expect(overviewRes.body.byCategory).not.toHaveProperty('excludedCurrencies')
+          expect(overviewRes.body.timeline).not.toHaveProperty('excludedCurrencies')
+          expect(overviewRes.body.summary.excludedCurrencies).toEqual(expected.excludedCurrencies)
+
+          const timeline = AnalyticsTimelineSchema.parse(timelineRes.body)
+          const overview = AnalyticsOverviewSchema.parse(overviewRes.body)
+          const { excludedCurrencies: timelineExcluded, ...timelineRest } = timeline
+
+          expect(sum(timeline.points), JSON.stringify(detailQuery)).toBe(expected.totalMinor)
+          expect(timeline.points.reduce((total, point) => total + point.receiptCount, 0)).toBe(
+            summary.receiptCount,
+          )
+          for (const response of [
+            timeline,
+            overview.summary,
+            overview.byCategory,
+            overview.timeline,
+          ]) {
+            expect(response.currency).toBe('BYN')
+          }
+          expect(timelineExcluded).toEqual(expected.excludedCurrencies)
+          expect(overview.summary).toEqual(summary)
+          expect(overview.byCategory).toEqual(categoryRest)
+          expect(overview.timeline).toEqual(timelineRest)
+        }
+
+        return { byCategory, byMerchant }
+      }
+
+      for (const [query, expected] of test.checks) {
+        const { byCategory, byMerchant } = await check(query, expected)
+        if (expected.totalMinor > 0) {
+          expect(byCategory.items).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({ slug: 'groceries' }),
+              expect.objectContaining({ slug: 'transport' }),
+              expect.objectContaining({ slug: 'health' }),
+              expect.objectContaining({ slug: 'uncategorized' }),
+            ]),
+          )
+          expect(byMerchant.items.map((item) => item.merchantId)).toEqual(
+            expect.arrayContaining([lidl.id, alpha.id, null]),
+          )
+          if (query.period === 'today') {
+            expect(
+              byCategory.items.find((item) => item.slug === 'uncategorized')?.amountMinor,
+            ).toBe(-300)
+          }
+        } else {
+          expect(byCategory.items).toEqual([])
+          expect(byMerchant.items).toEqual([])
+        }
+      }
     })
   })
 
