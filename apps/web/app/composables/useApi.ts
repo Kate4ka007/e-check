@@ -33,6 +33,7 @@ import {
   type ReceiptReprocessResponse,
   type UserProfile,
 } from '@receipt-tracker/contracts'
+import { useAuthStore } from '~/stores/auth'
 import { parseApiErrorBody } from '~/utils/apiErrors'
 
 type ApiRequestOptions = RequestInit & {
@@ -41,11 +42,17 @@ type ApiRequestOptions = RequestInit & {
 
 let refreshPromise: Promise<boolean> | null = null
 
-async function refreshSession(apiBaseUrl: string): Promise<boolean> {
+async function refreshSession(
+  apiBaseUrl: string,
+  nuxtApp: ReturnType<typeof useNuxtApp>,
+): Promise<boolean> {
   const response = await fetch(`${apiBaseUrl}/auth/refresh`, {
     method: 'POST',
     credentials: 'include',
   })
+  if (response.status === 401) {
+    nuxtApp.runWithContext(() => useAuthStore().expireSession())
+  }
   return response.ok
 }
 
@@ -70,7 +77,7 @@ export function useApi() {
     })
 
     if (response.status === 401 && retryOnUnauthorized && !path.startsWith('/auth/')) {
-      refreshPromise ??= refreshSession(apiBaseUrl).finally(() => {
+      refreshPromise ??= refreshSession(apiBaseUrl, nuxtApp).finally(() => {
         refreshPromise = null
       })
 

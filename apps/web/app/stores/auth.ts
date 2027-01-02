@@ -59,6 +59,18 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  function expireSession() {
+    if (!isAuthenticated.value) return
+
+    user.value = null
+    status.value = 'guest'
+
+    const { path, fullPath } = useRouter().currentRoute.value
+    if (path !== '/login') {
+      void navigateTo({ path: '/login', query: { redirect: fullPath } }, { replace: true })
+    }
+  }
+
   async function logout() {
     await api.logout().catch(() => undefined)
     user.value = null
@@ -83,5 +95,6 @@ export const useAuthStore = defineStore('auth', () => {
     login,
     register,
     logout,
+    expireSession,
   }
 })
