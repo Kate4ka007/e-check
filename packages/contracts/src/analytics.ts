@@ -87,6 +87,21 @@ export const AnalyticsByCategorySchema = z.object({
 
 export type AnalyticsByCategory = z.infer<typeof AnalyticsByCategorySchema>
 
+export const AnalyticsMerchantItemSchema = z.object({
+  merchantId: z.string().nullable(),
+  name: z.string().nullable(),
+  amountMinor: z.number().int(),
+  share: z.number(),
+})
+
+export const AnalyticsByMerchantSchema = z.object({
+  currency: z.string().length(3),
+  totalMinor: z.number().int(),
+  items: z.array(AnalyticsMerchantItemSchema),
+})
+
+export type AnalyticsByMerchant = z.infer<typeof AnalyticsByMerchantSchema>
+
 export const AnalyticsTimelinePointSchema = z.object({
   date: DateOnlySchema,
   amountMinor: z.number().int(),

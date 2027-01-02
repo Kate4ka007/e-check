@@ -23,6 +23,11 @@ export class AnalyticsController {
     return this.analytics.byCategory(this.parseQuery(query))
   }
 
+  @Get('by-merchant')
+  byMerchant(@Query() query: Record<string, unknown>) {
+    return this.analytics.byMerchant(this.parseQuery(query))
+  }
+
   @Get('timeline')
   timeline(@Query() query: Record<string, unknown>) {
     return this.analytics.timeline(this.parseQuery(query))

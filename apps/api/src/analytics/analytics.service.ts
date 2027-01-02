@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common'
 import {
   ApiError,
+  type AnalyticsByMerchant,
   type AnalyticsGranularity,
   type AnalyticsQuery,
 } from '@receipt-tracker/contracts'
@@ -11,8 +12,9 @@ import {
   categoryBreakdown,
   changePercent,
   excludedCurrencies,
+  merchantBreakdown,
   summarize,
-  type AnalyticsReceipt,
+  type AnalyticsMerchantReceipt,
 } from './aggregate'
 import { previousRange, resolveRange, type DateRange } from './period'
 
@@ -95,6 +97,16 @@ export class AnalyticsService {
     return { currency: user.baseCurrency, ...breakdown }
   }
 
+  async byMerchant(query: AnalyticsQuery): Promise<AnalyticsByMerchant> {
+    const user = await this.currentUser()
+    const resolved = resolveRange(user.timezone, query)
+    const receipts = (await this.load(resolved.range)).filter(
+      (receipt) => receipt.currency === user.baseCurrency,
+    )
+    const breakdown = merchantBreakdown(receipts)
+    return { currency: user.baseCurrency, ...breakdown }
+  }
+
   async timeline(query: AnalyticsQuery) {
     const user = await this.currentUser()
     const resolved = resolveRange(user.timezone, query)
@@ -124,7 +136,7 @@ export class AnalyticsService {
     return user
   }
 
-  private async load(range: DateRange): Promise<AnalyticsReceipt[]> {
+  private async load(range: DateRange): Promise<AnalyticsMerchantReceipt[]> {
     const rows = await this.prisma.scoped.receipt.findMany({
       where: {
         status: { in: ['CONFIRMED', 'ARCHIVED'] },
@@ -135,6 +147,7 @@ export class AnalyticsService {
         purchasedAt: true,
         currency: true,
         totalMinor: true,
+        merchant: { select: { id: true, name: true } },
         items: {
           select: {
             categoryId: true,
@@ -152,6 +165,8 @@ export class AnalyticsService {
           purchasedAt: dateOnly(row.purchasedAt),
           currency: row.currency,
           totalMinor: row.totalMinor,
+          merchantId: row.merchant?.id ?? null,
+          merchantName: row.merchant?.name ?? null,
           items: row.items.map((item) => ({
             categoryId: item.categoryId,
             slug: item.category?.slug ?? null,

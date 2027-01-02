@@ -11,7 +11,14 @@ export type AnalyticsReceipt = {
   purchasedAt: string
   currency: string
   totalMinor: number
+  merchantId?: string | null
+  merchantName?: string | null
   items: AnalyticsItem[]
+}
+
+export type AnalyticsMerchantReceipt = AnalyticsReceipt & {
+  merchantId: string | null
+  merchantName: string | null
 }
 
 type CategoryBucket = {
@@ -67,6 +74,46 @@ export function categoryBreakdown(receipts: AnalyticsReceipt[]) {
   const items = [...buckets.values()]
     .filter((item) => item.amountMinor !== 0)
     .sort((a, b) => b.amountMinor - a.amountMinor || a.slug.localeCompare(b.slug))
+    .map((item) => ({
+      ...item,
+      share: totalMinor === 0 ? 0 : item.amountMinor / totalMinor,
+    }))
+
+  return { totalMinor, items }
+}
+
+type MerchantBucket = {
+  merchantId: string | null
+  name: string | null
+  amountMinor: number
+}
+
+export function merchantBreakdown(receipts: AnalyticsMerchantReceipt[]) {
+  const buckets = new Map<string | null, MerchantBucket>()
+  let totalMinor = 0
+
+  for (const receipt of receipts) {
+    totalMinor += receipt.totalMinor
+    const current = buckets.get(receipt.merchantId)
+    if (current) {
+      current.amountMinor += receipt.totalMinor
+      continue
+    }
+    buckets.set(receipt.merchantId, {
+      merchantId: receipt.merchantId,
+      name: receipt.merchantName,
+      amountMinor: receipt.totalMinor,
+    })
+  }
+
+  const items = [...buckets.values()]
+    .filter((item) => item.amountMinor !== 0)
+    .sort((a, b) => {
+      if (a.amountMinor !== b.amountMinor) return b.amountMinor - a.amountMinor
+      if (a.name === null) return b.name === null ? 0 : 1
+      if (b.name === null) return -1
+      return a.name.localeCompare(b.name)
+    })
     .map((item) => ({
       ...item,
       share: totalMinor === 0 ? 0 : item.amountMinor / totalMinor,
