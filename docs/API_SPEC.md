@@ -502,6 +502,51 @@ GET /api/v1/analytics/overview
 
 `uncategorized` может быть отрицательным — при скидке на весь чек.
 
+### GET /analytics/by-merchant
+
+```json
+{
+  "currency": "EUR",
+  "totalMinor": 48350,
+  "items": [
+    { "merchantId": "...", "name": "LIDL", "amountMinor": 31200, "share": 0.645 },
+    { "merchantId": null, "name": null, "amountMinor": 2150, "share": 0.044 }
+  ]
+}
+```
+
+Контракты запроса и ответа — `AnalyticsQuerySchema` и `AnalyticsByMerchantSchema`
+в `packages/contracts/src/analytics.ts`. Требуется аутентификация: без сессии
+или с недействительной сессией — `401`. Учитываются только чеки текущего пользователя
+в статусах `CONFIRMED` и `ARCHIVED`; `DRAFT` и чеки с `deletedAt` не учитываются.
+
+- Метод принимает те же параметры и возвращает те же ошибки `422 VALIDATION_FAILED`,
+  что и `by-category`. Без параметров используется `period=month`.
+  Если переданы и `from`/`to`, и `period`, приоритет у `from`/`to`.
+  Параметр `granularity` на результат не влияет.
+  Границы именованных периодов вычисляются от текущей даты в `User.timezone`.
+  Чеки отбираются по `purchasedAt` как по календарной дате; `from` и `to` включаются.
+- Группировка идёт по `Receipt.merchantId`. `merchantId` — `Merchant.id`,
+  `name` — сохранённое `Merchant.name` без дополнительного преобразования,
+  как в `GET /api/v1/budgets/advanced/stores`. Чеки магазинов с заданным
+  `Merchant.deletedAt` учитываются в своём магазине.
+- Все чеки с `Receipt.merchantId = null` объединяются в одну группу с
+  `merchantId: null` и `name: null`. Если таких чеков нет, эта группа не возвращается.
+- `amountMinor` — сумма `Receipt.totalMinor` чеков группы, `totalMinor` — сумма
+  `Receipt.totalMinor` всех учитываемых чеков периода. Позиции чека на разбивку не влияют.
+  Сумма `amountMinor` по всем элементам всегда точно равна `totalMinor`,
+  а `totalMinor` равен `totalMinor` метода `summary` за тот же период.
+  Все денежные значения — целые минорные единицы.
+- `share` = `amountMinor / totalMinor` без округления; если `totalMinor` равен 0,
+  `share` = 0. Как и в `by-category`, группы с `amountMinor` = 0 не возвращаются.
+  Если за период нет чеков, ответ: `totalMinor: 0`, `items: []`.
+- Сортировка: по убыванию `amountMinor`; при равных суммах — по `name` через
+  `localeCompare`. При равной сумме группа без магазина идёт после именованных магазинов.
+- Возвращаются все группы, без пагинации и без ограничения в 50 записей,
+  которое есть у `GET /api/v1/budgets/advanced/stores`.
+- Суммы считаются только в `User.baseCurrency`, без конвертации.
+  Чеки в других валютах не входят ни в `totalMinor`, ни в `items`, ни в расчёт `share`.
+
 ### GET /analytics/timeline
 
 Дополнительный параметр `granularity`: `day | week | month`.
