@@ -4,6 +4,7 @@ import {
   categoryBreakdown,
   changePercent,
   excludedCurrencies,
+  merchantBreakdown,
   type AnalyticsReceipt,
 } from './aggregate'
 import { monthRange, previousRange, resolveRange, todayInTimeZone } from './period'
@@ -111,5 +112,33 @@ describe('period', () => {
     expect(resolved.range).toEqual({ from: '2026-04-01', to: '2026-04-30' })
     expect(previousRange(resolved)).toEqual(monthRange('2026-04-01', -1))
     expect(previousRange(resolved)).toEqual({ from: '2026-03-01', to: '2026-03-31' })
+  })
+})
+describe('merchantBreakdown', () => {
+  it('omits zero groups and returns zero shares when the total is zero', () => {
+    const result = merchantBreakdown([
+      { ...receipt({ totalMinor: 300 }), merchantId: 'a', merchantName: 'A' },
+      { ...receipt({ totalMinor: -300 }), merchantId: 'b', merchantName: 'B' },
+      { ...receipt({ totalMinor: 0 }), merchantId: null, merchantName: null },
+    ])
+    expect(result).toEqual({
+      totalMinor: 0,
+      items: [
+        { merchantId: 'a', name: 'A', amountMinor: 300, share: 0 },
+        { merchantId: 'b', name: 'B', amountMinor: -300, share: 0 },
+      ],
+    })
+  })
+
+  it('returns all merchants without a limit', () => {
+    const result = merchantBreakdown(
+      Array.from({ length: 51 }, (_, index) => ({
+        ...receipt({ totalMinor: 100 }),
+        merchantId: String(index),
+        merchantName: 'Store ' + index,
+      })),
+    )
+    expect(result.items).toHaveLength(51)
+    expect(result.items[0]!.share).toBe(1 / 51)
   })
 })

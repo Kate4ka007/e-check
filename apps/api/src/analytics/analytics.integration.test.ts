@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { INestApplication } from '@nestjs/common'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import request from 'supertest'
-import { AnalyticsSummarySchema } from '@receipt-tracker/contracts'
+import { AnalyticsByMerchantSchema, AnalyticsSummarySchema } from '@receipt-tracker/contracts'
 import { createTestApp } from '../test/create-test-app'
 import {
   disconnectTestPrisma,
@@ -41,6 +41,7 @@ async function seedReceipt(input: {
   currency?: string
   status?: 'DRAFT' | 'CONFIRMED' | 'ARCHIVED'
   deletedAt?: Date | null
+  merchantId?: string | null
   items?: Array<{ slug?: string | null; totalPriceMinor: number; name?: string }>
 }) {
   const prisma = getTestPrisma()
@@ -57,6 +58,7 @@ async function seedReceipt(input: {
       processingStatus: 'COMPLETED',
       entryMode: 'MANUAL',
       deletedAt: input.deletedAt ?? null,
+      merchantId: input.merchantId ?? null,
       items: {
         create: (input.items ?? []).map((item, position) => ({
           position,
@@ -565,6 +567,146 @@ describe('analytics integration', () => {
       totalMinor: 3100,
       receiptCount: 31,
       previousPeriod: { totalMinor: 1000, changePercent: 210 },
+    })
+  })
+
+  describe('by-merchant', () => {
+    const range = '?from=2026-08-01&to=2026-08-31'
+    const url = '/api/v1/analytics/by-merchant'
+
+    async function seedMerchant(userId: string, name: string) {
+      return getTestPrisma().merchant.create({
+        data: { userId, name, normalizedName: name.trim().toLowerCase() },
+      })
+    }
+
+    it('rejects requests without a session or with an invalid session', async () => {
+      const server = app.getHttpServer()
+      await request(server).get(url).expect(401)
+      await request(server).get(url).set('Cookie', `${ACCESS_COOKIE}=invalid`).expect(401)
+    })
+
+    it('groups receipts by merchant and sorts the breakdown', async () => {
+      const { agent, userId } = await registerAgent(app)
+      const lidl = await seedMerchant(userId, '  LIDL  Center ')
+      const alpha = await seedMerchant(userId, 'Alpha')
+      const zed = await seedMerchant(userId, 'Zed')
+      const zero = await seedMerchant(userId, 'Zero')
+      const foreign = await seedMerchant(userId, 'Foreign')
+      const base = { userId, purchasedAt: '2026-08-10' }
+
+      await seedReceipt({
+        ...base,
+        purchasedAt: '2026-08-01',
+        totalMinor: 1000,
+        merchantId: lidl.id,
+        items: [{ slug: 'groceries', totalPriceMinor: 700 }],
+      })
+      await seedReceipt({
+        ...base,
+        purchasedAt: '2026-08-31',
+        totalMinor: 1000,
+        merchantId: lidl.id,
+        status: 'ARCHIVED',
+      })
+      await seedReceipts([
+        { ...base, totalMinor: 500, merchantId: null },
+        { ...base, totalMinor: 500, merchantId: null, status: 'ARCHIVED' },
+        { ...base, totalMinor: 1000, merchantId: zed.id },
+        { ...base, totalMinor: 1000, merchantId: alpha.id },
+        { ...base, totalMinor: 0, merchantId: zero.id },
+        { ...base, totalMinor: 9000, purchasedAt: '2026-07-31', merchantId: lidl.id },
+        { ...base, totalMinor: 9000, purchasedAt: '2026-09-01', merchantId: null },
+        { ...base, totalMinor: 9000, currency: 'EUR', merchantId: lidl.id },
+        { ...base, totalMinor: 9000, currency: 'EUR', merchantId: foreign.id },
+        { ...base, totalMinor: 9000, currency: 'USD', merchantId: null },
+        ...[lidl.id, null].flatMap((merchantId) => [
+          { ...base, totalMinor: 9000, merchantId, status: 'DRAFT' as const },
+          { ...base, totalMinor: 9000, merchantId, deletedAt: new Date('2026-08-20T00:00:00Z') },
+        ]),
+      ])
+
+      const res = await agent.get(url + range + '&period=today&granularity=month').expect(200)
+      const parsed = AnalyticsByMerchantSchema.strict().parse(res.body)
+      expect(parsed).toEqual({
+        currency: 'BYN',
+        totalMinor: 5000,
+        items: [
+          { merchantId: lidl.id, name: '  LIDL  Center ', amountMinor: 2000, share: 0.4 },
+          { merchantId: alpha.id, name: 'Alpha', amountMinor: 1000, share: 0.2 },
+          { merchantId: zed.id, name: 'Zed', amountMinor: 1000, share: 0.2 },
+          { merchantId: null, name: null, amountMinor: 1000, share: 0.2 },
+        ],
+      })
+      expect(parsed.items.reduce((sum, item) => sum + item.amountMinor, 0)).toBe(parsed.totalMinor)
+      const summary = await agent.get('/api/v1/analytics/summary' + range).expect(200)
+      expect(parsed.totalMinor).toBe(summary.body.totalMinor)
+    })
+
+    it('isolates users with merchants of the same name', async () => {
+      const a = await registerAgent(app)
+      const b = await registerAgent(app)
+      for (const [user, totalMinor] of [
+        [a, 300],
+        [b, 900],
+      ] as const) {
+        const merchant = await seedMerchant(user.userId, 'LIDL')
+        await seedReceipts([
+          { userId: user.userId, purchasedAt: '2026-08-10', totalMinor, merchantId: merchant.id },
+          { userId: user.userId, purchasedAt: '2026-08-10', totalMinor, merchantId: null },
+        ])
+        const res = await user.agent.get(url + range).expect(200)
+        expect(AnalyticsByMerchantSchema.parse(res.body)).toEqual({
+          currency: 'BYN',
+          totalMinor: totalMinor * 2,
+          items: [
+            { merchantId: merchant.id, name: 'LIDL', amountMinor: totalMinor, share: 0.5 },
+            { merchantId: null, name: null, amountMinor: totalMinor, share: 0.5 },
+          ],
+        })
+      }
+
+      const merchant = await seedMerchant(a.userId, 'Deleted')
+      await getTestPrisma().merchant.update({
+        where: { id: merchant.id },
+        data: { deletedAt: new Date() },
+      })
+      await seedReceipt({
+        userId: a.userId,
+        purchasedAt: '2026-09-01',
+        totalMinor: 300,
+        merchantId: merchant.id,
+      })
+      const deleted = await a.agent.get(url + '?from=2026-09-01&to=2026-09-01').expect(200)
+      expect(deleted.body.items).toEqual([
+        { merchantId: merchant.id, name: 'Deleted', amountMinor: 300, share: 1 },
+      ])
+
+      const empty = await a.agent.get(url + '?from=2026-10-01&to=2026-10-31').expect(200)
+      expect(empty.body).toEqual({ currency: 'BYN', totalMinor: 0, items: [] })
+      const invalid = await a.agent.get(url + '?from=2026-08-31&to=2026-08-01').expect(422)
+      expect(invalid.body.code).toBe('VALIDATION_FAILED')
+    })
+
+    it('resolves named and default periods in the user timezone', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:30:00.000Z') })
+      for (const [timezone, day] of [
+        ['Europe/Minsk', '2027-01-01'],
+        ['America/Los_Angeles', '2026-12-31'],
+      ] as const) {
+        const { agent, userId } = await registerAgent(app, { timezone })
+        await seedReceipt({ userId, purchasedAt: '2027-01-01', totalMinor: 100 })
+        await seedReceipt({ userId, purchasedAt: '2026-12-31', totalMinor: 200 })
+        for (const query of ['?period=today', '']) {
+          const res = await agent.get(url + query).expect(200)
+          const totalMinor = day === '2027-01-01' ? 100 : 200
+          expect(res.body).toEqual({
+            currency: 'BYN',
+            totalMinor,
+            items: [{ merchantId: null, name: null, amountMinor: totalMinor, share: 1 }],
+          })
+        }
+      }
     })
   })
 })
