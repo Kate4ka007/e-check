@@ -337,7 +337,7 @@ watch(
           :ui="{
             base: 'max-sm:w-9 max-sm:justify-center max-sm:px-2',
             value: 'max-sm:sr-only',
-            leading: 'max-sm:static',
+            leading: 'max-sm:static max-sm:ps-0',
             trailing: 'max-sm:hidden',
             content: 'w-52',
           }"
