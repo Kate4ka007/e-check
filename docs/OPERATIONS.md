@@ -179,12 +179,13 @@ Cookies: фронт и API на разных доменах (`*.vercel.app` и `
 
 ### Файлы деплоя в репозитории
 
-| Файл                                    | Назначение                     |
-| --------------------------------------- | ------------------------------ |
-| `Dockerfile`                            | образ API + worker             |
-| `render.yaml`                           | Blueprint для Render           |
-| `apps/web/vercel.json`                  | прокси `/api/v1/*` → Render    |
-| `apps/api/scripts/start-production.cjs` | миграции + запуск API и worker |
+| Файл                                    | Назначение                  |
+| --------------------------------------- | --------------------------- |
+| `Dockerfile`                            | образ API + worker          |
+| `render.yaml`                           | Blueprint для Render        |
+| `apps/web/vercel.json`                  | прокси `/api/v1/*` → Render |
+| `apps/api/scripts/start-production.cjs` | запуск API и worker         |
+| `.github/workflows/migrate-prod.yml`    | ручные миграции production  |
 
 Локально production-режим API+worker:
 
@@ -313,12 +314,25 @@ NUXT_PUBLIC_SITE_URL=https://scan-cheki.vercel.app
 
 ```text
 1. Neon + Upstash + хранилище
-2. Render (API + worker; миграции в start-production)
+2. Render (API + worker)
 3. Vercel (фронтенд)
 4. APP_URL на Render = URL Vercel
 ```
 
-Миграции выполняются при каждом старте контейнера (`prisma migrate deploy`).
+При старте контейнера миграции не выполняются. Миграции production
+применяются вручную workflow **Migrate prod** (Actions → Migrate prod →
+Run workflow) из секрета `PROD_DATABASE_URL` окружения `production`.
+Для миграций нужен прямой URL Neon, без `-pooler`.
+
+Порядок при изменении схемы:
+
+1. Миграция пишется обратно совместимой: текущий код работает с новой схемой.
+2. PR с миграцией вливается в `main`.
+3. Запускается **Migrate prod** на `main`.
+4. Затем вливается код, который использует новую схему; Render деплоит его сам.
+
+Если миграция и код лежат в одном PR, **Migrate prod** запускается на ветке
+этого PR до мержа. Автодеплой Render при этом не отключается.
 Фронтенд последним, чтобы не обращаться к API до его готовности.
 
 ### Откат

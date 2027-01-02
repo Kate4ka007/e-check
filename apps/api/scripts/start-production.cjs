@@ -1,24 +1,5 @@
 const { spawn } = require('node:child_process')
 
-function run(command, args) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      stdio: 'inherit',
-      env: process.env,
-    })
-
-    child.on('error', reject)
-    child.on('exit', (code) => {
-      if (code === 0) {
-        resolve()
-        return
-      }
-
-      reject(new Error(`${command} ${args.join(' ')} exited with code ${code}`))
-    })
-  })
-}
-
 function startProcess(command, args) {
   const child = spawn(command, args, {
     stdio: 'inherit',
@@ -34,9 +15,6 @@ function startProcess(command, args) {
 }
 
 async function main() {
-  console.log('Running database migrations...')
-  await run('npx', ['prisma', 'migrate', 'deploy'])
-
   console.log('Starting API and worker...')
   const children = [
     startProcess('node', ['dist/main.js']),
