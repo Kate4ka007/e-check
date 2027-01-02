@@ -26,6 +26,7 @@ import {
   type KnownStoreList,
   type ReceiptConfirmResponse,
   type ReceiptDetail,
+  type ReceiptListQueryInput,
   type ReceiptListResponse,
   type ReceiptPatch,
   type ReceiptProcessingResponse,
@@ -50,6 +51,7 @@ async function refreshSession(apiBaseUrl: string): Promise<boolean> {
 
 export function useApi() {
   const config = useRuntimeConfig()
+  const nuxtApp = useNuxtApp()
   const apiBaseUrl = config.public.apiBaseUrl as string
 
   async function request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
@@ -146,6 +148,8 @@ export function useApi() {
         } satisfies ApiClientError
       }
 
+      nuxtApp.runWithContext(() => clearNuxtData(['receipts', 'receipts-next']))
+
       return payload as {
         receiptId: string
         processingStatus: string
@@ -216,8 +220,11 @@ export function useApi() {
     async deleteAdvancedBudget(id: string): Promise<void> {
       await request(`/budgets/advanced/${id}`, { method: 'DELETE' })
     },
-    async getReceiptList(): Promise<ReceiptListResponse> {
-      const payload = await request<unknown>('/receipts')
+    async getReceiptList(
+      query?: Pick<ReceiptListQueryInput, 'cursor'>,
+    ): Promise<ReceiptListResponse> {
+      const search = query?.cursor ? `?${new URLSearchParams({ cursor: query.cursor })}` : ''
+      const payload = await request<unknown>(`/receipts${search}`)
       return ReceiptListResponseSchema.parse(payload)
     },
     async patchReceipt(receiptId: string, patch: ReceiptPatch): Promise<ReceiptDetail> {

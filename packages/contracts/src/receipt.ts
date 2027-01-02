@@ -195,6 +195,7 @@ export const ReceiptListQuerySchema = z
   )
 
 export type ReceiptListQuery = z.infer<typeof ReceiptListQuerySchema>
+export type ReceiptListQueryInput = z.input<typeof ReceiptListQuerySchema>
 
 export const ReceiptListResponseSchema = z.object({
   items: z.array(ReceiptListItemSchema),

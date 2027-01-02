@@ -2,11 +2,36 @@
 import { formatMoney } from '@receipt-tracker/contracts'
 
 const { t } = useT()
-const { data: receipts, status, refresh } = useReceiptList()
+const {
+  data: receipts,
+  status,
+  refresh,
+  loadMore,
+  hasMore,
+  loadingMore,
+  loadMoreError,
+} = useReceiptList()
+const sentinel = useTemplateRef<HTMLDivElement>('sentinel')
 
 onMounted(() => {
   void refresh()
 })
+
+watch(
+  [sentinel, receipts],
+  ([element], _previous, onCleanup) => {
+    if (!element) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMore()
+      },
+      { rootMargin: '200px' },
+    )
+    observer.observe(element)
+    onCleanup(() => observer.disconnect())
+  },
+  { flush: 'post' },
+)
 </script>
 
 <template>
@@ -20,12 +45,23 @@ onMounted(() => {
       </UButton>
     </div>
 
-    <div v-if="status === 'pending'" class="py-16 text-center">
+    <div v-if="status === 'pending' || status === 'idle'" class="py-16 text-center" role="status">
       <UIcon name="i-lucide-loader-circle" class="size-6 animate-spin text-(--ui-text-muted)" />
     </div>
 
     <div
-      v-else-if="!receipts?.length"
+      v-else-if="status === 'error'"
+      role="alert"
+      class="rounded-lg border border-(--ui-border) px-6 py-10 text-center"
+    >
+      <p class="text-sm text-(--ui-text-muted)">{{ t('receipt.list.loadError') }}</p>
+      <UButton class="mt-4" color="neutral" variant="soft" @click="refresh()">
+        {{ t('receipt.list.retry') }}
+      </UButton>
+    </div>
+
+    <div
+      v-else-if="!receipts.length"
       class="rounded-lg border border-dashed border-(--ui-border) px-6 py-16 text-center"
     >
       <UIcon name="i-lucide-receipt" class="mx-auto mb-3 size-10 text-(--ui-text-dimmed)" />
@@ -91,5 +127,28 @@ onMounted(() => {
         </NuxtLink>
       </li>
     </ul>
+
+    <div
+      v-if="status === 'success' && hasMore && loadMoreError && !loadingMore"
+      role="alert"
+      class="mt-4 rounded-lg border border-(--ui-border) px-6 py-6 text-center"
+    >
+      <p class="text-sm text-(--ui-text-muted)">{{ t('receipt.list.loadError') }}</p>
+      <UButton class="mt-3" color="neutral" variant="soft" @click="loadMore()">
+        {{ t('receipt.list.retry') }}
+      </UButton>
+    </div>
+
+    <div
+      v-else-if="status === 'success' && hasMore"
+      ref="sentinel"
+      role="status"
+      class="min-h-4 py-4 text-center text-sm text-(--ui-text-muted)"
+    >
+      <div v-if="loadingMore" class="flex items-center justify-center gap-2">
+        <UIcon name="i-lucide-loader-circle" class="size-5 animate-spin" />
+        {{ t('receipt.list.loadingMore') }}
+      </div>
+    </div>
   </div>
 </template>
