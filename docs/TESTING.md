@@ -337,3 +337,69 @@ unit-тесты
 Ошибки типов, линтера и юнит-тестов — блокирующие. Проваленный сквозной
 тест тоже блокирующий, но с возможностью перезапуска: они изредка
 падают по независящим причинам.
+
+### Визуальные тесты и эталонные скриншоты
+
+Визуальные тесты (`e2e/visual.spec.ts`) сравнивают страницы с эталонными
+скриншотами в `e2e/__screenshots__/`. В CI они запускаются в контейнере
+`mcr.microsoft.com/playwright:v1.62.1-noble`, поэтому эталоны должны быть
+сняты именно в этом окружении. На другой машине (например, у агента на Linux)
+шрифты и сглаживание отличаются, и локально обновлённые эталоны в CI не пройдут.
+
+Для этого есть workflow **Visual baselines**
+(`.github/workflows/visual-baselines.yml`). Он запускается при push в ветку
+`visual-baselines/**` или вручную, работает в том же контейнере и с теми же
+сервисами, что и задача `visual` в CI, пересоздаёт эталоны командой
+`pnpm test:visual:update` и сохраняет `e2e/__screenshots__/` как артефакт
+`visual-baselines` на 7 дней.
+Workflow ничего не коммитит и не пушит: права только `contents: read`.
+
+Порядок обновления эталонов для агентов (выполняется в рабочей ветке,
+`deploy` — remote для deploy key):
+
+1. Запушить текущий коммит рабочей ветки во временную ветку:
+   `git push deploy HEAD:refs/heads/visual-baselines/issue-N`.
+   Ветка должна содержать этот workflow. Запомнить SHA командой `git rev-parse HEAD`.
+2. Дождаться завершения запуска через `listWorkflowRuns` из cursor-github
+   с параметрами `workflow_id: visual-baselines.yml`,
+   `branch: visual-baselines/issue-N`, `event: push` и `head_sha` равным SHA
+   из предыдущего шага. Продолжать, только если `status` равен `completed`
+   и `conclusion` равен `success`. Если запуск не появился сразу, повторить запрос.
+3. Найти артефакт `visual-baselines` этого запуска:
+   ```bash
+   if [ -z "$GH_ACTIONS_READ_TOKEN" ]; then
+     echo "GH_ACTIONS_READ_TOKEN is not set" >&2
+   else
+     curl -fsSL -H "Authorization: Bearer $GH_ACTIONS_READ_TOKEN" \
+       https://api.github.com/repos/Kate4ka007/e-check/actions/runs/<run-id>/artifacts
+   fi
+   ```
+   Для скачивания нужен GitHub-токен с правом чтения Actions. На машине агента
+   он хранится в переменной окружения `GH_ACTIONS_READ_TOKEN` (если она задана).
+   Не выводить значение токена. Если переменной нет, остановиться и сообщить
+   об этом Katsiaryna: она может скачать артефакт со страницы запуска в GitHub.
+4. Скачать архив по `id` артефакта и распаковать его в `e2e/__screenshots__/`:
+   ```bash
+   curl -fL -H "Authorization: Bearer $GH_ACTIONS_READ_TOKEN" \
+     https://api.github.com/repos/Kate4ka007/e-check/actions/artifacts/<id>/zip \
+     -o /tmp/visual-baselines.zip &&
+     unzip -o /tmp/visual-baselines.zip '*.png' -d e2e/__screenshots__/
+   ```
+   Просмотреть скриншоты и проверить `git status --short` и `git diff --stat`:
+   измениться должны только ожидаемые скриншоты. Если какой-то скриншот
+   удалён из тестов, лишний файл в папке нужно удалить вручную.
+5. Закоммитить эталоны (автор и коммиттер —
+   `Katsiaryna Shlemena <96011719+Kate4ka007@users.noreply.github.com>`,
+   без соавторов) и запушить рабочую ветку:
+   `git push deploy HEAD:refs/heads/<рабочая-ветка>`.
+   После этого задача `visual` в CI должна пройти.
+6. Удалить временную ветку и скачанный архив:
+   ```bash
+   git push deploy --delete visual-baselines/issue-N
+   rm -f /tmp/visual-baselines.zip
+   ```
+
+Ручной запуск: Actions → Visual baselines → Run workflow. В поле `ref` можно
+указать ветку, тег или коммит. Если оставить поле пустым, будет использована
+ветка, выбранная при запуске. Агенты могут брать артефакт ручного запуска
+таким же способом, начиная с шага 3.
