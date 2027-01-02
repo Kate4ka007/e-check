@@ -176,7 +176,12 @@ export const ReceiptListQuerySchema = z
     processingStatus: ProcessingStatusSchema.optional(),
     merchantId: z.uuid().optional(),
     categoryId: z.union([CategorySlugSchema, z.uuid()]).optional(),
-    search: z.string().optional(),
+    search: z
+      .string()
+      .refine((value) => !value.includes('\u0000'), {
+        message: 'Поиск не должен содержать нулевой символ',
+      })
+      .optional(),
     sort: z.enum(['purchasedAt', 'totalMinor', 'createdAt']).default('purchasedAt'),
     order: z.enum(['asc', 'desc']).default('desc'),
   })

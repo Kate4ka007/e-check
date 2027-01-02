@@ -222,6 +222,21 @@ describe('receipt list integration', () => {
     }
   })
 
+  it('rejects null characters in search and keeps normal search working', async () => {
+    for (const query of ['search=%00', 'search=a%00b', 'search=%00a', 'search=a%00']) {
+      const res = await users[0]!.agent.get('/api/v1/receipts?' + query).expect(422)
+      expect(res.body).toEqual({
+        code: 'VALIDATION_FAILED',
+        message: 'Request validation failed',
+        details: { search: ['Поиск не должен содержать нулевой символ'] },
+        requestId: expect.any(String),
+      })
+    }
+    await expectIds({ search: 'северный' }, [1, 2, 3])
+    await expectIds({ search: 'lid' }, [3, 4])
+    await expectIds({ search: '' }, [1, 2, 3, 4, 5, 6])
+  })
+
   it('isolates users and continues after hard deletion of the cursor receipt', async () => {
     const a = await get({ limit: 1 })
     const b = await get({ limit: 1 }, 1)
